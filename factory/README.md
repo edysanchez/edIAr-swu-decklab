@@ -176,6 +176,34 @@ python3 factory/factory.py oracle
 python3 factory/factory.py oracle --json
 ```
 
+### Runner contract
+
+The core runs the integration as a **subprocess**; it never imports it:
+
+```bash
+python3 factory/oracle.py --worktree <path> --cases <path> [--json]
+```
+
+The core always passes `--cases`, using `FACTORY_ORACLE_CASES` when set and
+`factory/oracle_cases/legality.json` otherwise. A new integration only has to
+implement this CLI.
+
+With `--json`, the runner prints one JSON object:
+
+```json
+{
+  "results": [
+    {"id": "case-id", "status": "PASS", "detail": "optional"},
+    {"id": "other-case", "status": "FAIL", "detail": "optional"}
+  ]
+}
+```
+
+Allowed result statuses are `PASS`, `FAIL` and `ERROR`. A runner that cannot
+run may return `{"status": "skip", "reason": "..."}` instead. The core maps
+`PASS` to exit `0`, `FAIL` to `1`, `ERROR` to `3`, and `skip` to `2`. Invalid
+JSON is `3` (ERROR).
+
 The SWU integration's first run is expected to be **red**: `leader-count-2` and
 `secondleader` currently fail. That is not a core bug; it is the product gap the
 oracle exposes.

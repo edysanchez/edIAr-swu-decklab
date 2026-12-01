@@ -474,6 +474,90 @@ class PacketWorktreeTests(unittest.TestCase):
         self.assertIn(f"factory/{self.item_id}", text)
 
 
+class OracleContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.factory_dir = Path(self._tmp.name) / "factory"
+        self.factory_dir.mkdir()
+        self.cases = Path(self._tmp.name) / "cases.json"
+        self.cases.write_text("{}", encoding="utf-8")
+        self.argv_file = Path(self._tmp.name) / "argv.json"
+        self._old_cases = os.environ.get("FACTORY_ORACLE_CASES")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_ORACLE_CASES"] = str(self.cases)
+        os.environ["FACTORY_CONTROL"] = CONTROL_WORKTREE
+        self.addCleanup(self._restore_env)
+        self._factory_dir_patch = mock.patch.object(
+            factory, "FACTORY_DIR", self.factory_dir
+        )
+        self._factory_dir_patch.start()
+        self.addCleanup(self._factory_dir_patch.stop)
+        self.item = make_item("oracle-item", oracle=["case"])
+
+    def _restore_env(self) -> None:
+        for name, old in (
+            ("FACTORY_ORACLE_CASES", self._old_cases),
+            ("FACTORY_CONTROL", self._old_control),
+        ):
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    def write_runner(self, output: str, exit_code: int = 0) -> None:
+        (self.factory_dir / "oracle.py").write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            f"Path({str(self.argv_file)!r}).write_text(json.dumps(sys.argv))\n"
+            f"print({output!r})\n"
+            f"raise SystemExit({exit_code})\n",
+            encoding="utf-8",
+        )
+
+    def argv(self) -> list[str]:
+        return json.loads(self.argv_file.read_text(encoding="utf-8"))
+
+    def test_oracle_status_runs_the_cli_with_cases(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}))
+        status = factory.oracle_status(factory.ROOT, self.item)
+        self.assertEqual(status["status"], "pass")
+        argv = self.argv()
+        self.assertIn("--cases", argv)
+        self.assertEqual(argv[argv.index("--cases") + 1], str(self.cases))
+        self.assertIn("--json", argv)
+
+    def test_oracle_command_runs_the_cli_with_cases(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "FAIL"}]}))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(["oracle", "--json"])
+        self.assertEqual(code, factory.EXIT_FAIL)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["results"][0]["status"], "FAIL")
+        argv = self.argv()
+        self.assertIn("--cases", argv)
+        self.assertEqual(argv[argv.index("--cases") + 1], str(self.cases))
+
+    def test_oracle_command_without_json_returns_the_runner_code(self) -> None:
+        self.write_runner("CASE STATUS\ncase PASS", exit_code=1)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(["oracle"])
+        self.assertEqual(code, 1)
+        self.assertIn("CASE STATUS", buf.getvalue())
+        self.assertNotIn("--json", self.argv())
+
+    def test_oracle_json_rejects_non_json_output(self) -> None:
+        self.write_runner("not json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(["oracle", "--json"])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["status"], "error")
+
+
 class ControlWorktreeTests(unittest.TestCase):
     def setUp(self) -> None:
         self._old_control = os.environ.get("FACTORY_CONTROL")

@@ -147,6 +147,16 @@ fails.
   test pass.
 - **human-led design (T4):** the factory only records the decision.
 
+Both `oracle` and `packet` run the integration through one CLI contract:
+
+```bash
+python3 factory/oracle.py --worktree <path> --cases <path> --json
+```
+
+The core passes `FACTORY_ORACLE_CASES` (or the default cases file) via
+`--cases`; it never imports the runner. See
+[`../README.md`](../README.md#runner-contract).
+
 ### 4.4 Red test
 
 Before implementing, write the failing test:
@@ -485,7 +495,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
   `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 63 tooling tests and an 8-check verification bundle.
+- The core has 67 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.
@@ -495,7 +505,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,116 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,170 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is not a workflow: it is a **synthetic fixture** to make the
   oracle PR-safe, then connect it to CI in advisory mode.

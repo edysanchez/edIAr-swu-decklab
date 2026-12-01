@@ -823,26 +823,83 @@ def oracle_unavailable(message: str, as_json: bool) -> int:
     return EXIT_NOT_RUN
 
 
+def oracle_summary(payload: object) -> dict[str, str]:
+    """Normalize the runner's JSON into a gate status."""
+    if not isinstance(payload, dict):
+        return {"status": "error", "detail": "oracle result is not an object"}
+    if payload.get("status") == "skip":
+        return {"status": "not run", "detail": str(payload.get("reason", ""))}
+    results = payload.get("results")
+    if not isinstance(results, list):
+        return {"status": "error", "detail": "oracle result is not a list"}
+    statuses = [
+        str(result.get("status", ""))
+        for result in results
+        if isinstance(result, dict)
+    ]
+    passed = statuses.count("PASS")
+    failed = statuses.count("FAIL")
+    errors = statuses.count("ERROR")
+    detail = f"{passed} passed, {failed} failed, {errors} errors"
+    if errors:
+        return {"status": "error", "detail": detail}
+    if failed:
+        return {"status": "fail", "detail": detail}
+    return {"status": "pass", "detail": detail}
+
+
+def oracle_exit_code(payload: object) -> int:
+    return {
+        "pass": EXIT_PASS,
+        "fail": EXIT_FAIL,
+        "not run": EXIT_NOT_RUN,
+        "error": EXIT_ERROR,
+    }.get(oracle_summary(payload)["status"], EXIT_ERROR)
+
+
 def cmd_oracle(args: argparse.Namespace) -> int:
     ensure_control()
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
     cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
-    if not cases.exists():
+    runner = FACTORY_DIR / "oracle.py"
+    if not runner.exists() or not cases.exists():
         return oracle_unavailable(
             "No oracle integration installed. "
             "Set FACTORY_ORACLE_CASES and add the project-specific runner.",
             args.json,
         )
-    try:
-        from oracle import run_oracle_cases  # type: ignore[import-not-found]
-    except ImportError as exc:
-        return oracle_unavailable(
-            f"No oracle runner installed: {exc}. "
-            "The project integration adds oracle.py and its cases.",
-            args.json,
-        )
-    return int(run_oracle_cases(cases, cwd, as_json=args.json))
+    cmd = [
+        sys.executable,
+        str(runner),
+        "--worktree",
+        str(cwd),
+        "--cases",
+        str(cases),
+    ]
+    if args.json:
+        cmd.append("--json")
+    proc = run(cmd, cwd=ROOT)
+    if args.json:
+        try:
+            payload = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            print(
+                json.dumps(
+                    {
+                        "status": "error",
+                        "reason": "oracle returned non-JSON output",
+                    }
+                )
+            )
+            return EXIT_ERROR
+        print(json.dumps(payload, indent=2))
+        return oracle_exit_code(payload)
+    if proc.stdout:
+        print(proc.stdout, end="")
+    if proc.stderr:
+        print(proc.stderr, end="", file=sys.stderr)
+    return proc.returncode
 
 
 def oracle_status(
@@ -859,30 +916,26 @@ def oracle_status(
     cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
     if not runner.exists() or not cases.exists():
         return {"status": "not installed", "detail": "no oracle integration"}
-    if not (cwd / "data/swudb/cards_normalized.json").exists():
-        return {"status": "not run", "detail": "card data is missing"}
     proc = run(
-        [sys.executable, str(runner), "--worktree", str(cwd), "--json"],
+        [
+            sys.executable,
+            str(runner),
+            "--worktree",
+            str(cwd),
+            "--cases",
+            str(cases),
+            "--json",
+        ],
         cwd=ROOT,
     )
     try:
         payload = json.loads(proc.stdout)
     except json.JSONDecodeError:
-        return {"status": "error", "detail": "oracle returned non-JSON output"}
-    if payload.get("status") == "skip":
-        return {"status": "not run", "detail": str(payload.get("reason", ""))}
-    results = payload.get("results", [])
-    if not isinstance(results, list):
-        return {"status": "error", "detail": "oracle result is not a list"}
-    passed = sum(1 for result in results if result.get("status") == "PASS")
-    failed = sum(1 for result in results if result.get("status") == "FAIL")
-    errors = sum(1 for result in results if result.get("status") == "ERROR")
-    detail = f"{passed} passed, {failed} failed, {errors} errors"
-    if errors:
+        detail = "oracle returned non-JSON output"
+        if proc.stderr.strip():
+            detail += f": {proc.stderr.strip()[:200]}"
         return {"status": "error", "detail": detail}
-    if failed:
-        return {"status": "fail", "detail": detail}
-    return {"status": "pass", "detail": detail}
+    return oracle_summary(payload)
 
 
 def cmd_packet(args: argparse.Namespace) -> int:

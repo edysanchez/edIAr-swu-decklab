@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import deck_structure as ds
 import swu_cards as sc
 from domain.services.aspect_penalty_service import AspectPenaltyService
 from infrastructure.card_db_repository import CardDBRepository
@@ -200,6 +201,8 @@ def validate_deck(
         sys.exit(1)
     
     try:
+        content = Path(deck_path).read_text(encoding="utf-8")
+        structure = ds.parse_structure(content)
         deck = load_deck(deck_path)
     except Exception as e:
         print(f"ERROR: Failed to load deck: {e}", file=sys.stderr)
@@ -222,7 +225,22 @@ def validate_deck(
         all_identities[base_key] = all_identities.get(base_key, 0) + 1
     else:
         errors.append("No base found or base could not be resolved")
-    
+
+    if leader_key:
+        leader_data = card_db.get(leader_key)
+        if leader_data and leader_data.get("type") != "Leader":
+            errors.append(
+                "Leader slot must contain a Leader card "
+                f"(found: {leader_data.get('type')})"
+            )
+    if base_key:
+        base_data = card_db.get(base_key)
+        if base_data and base_data.get("type") != "Base":
+            errors.append(
+                "Base slot must contain a Base card "
+                f"(found: {base_data.get('type')})"
+            )
+
     deck_cards: Dict[Identity, int] = {}
     for card in deck.get('deck', []):
         key = resolve_card(card, card_db)
@@ -238,21 +256,37 @@ def validate_deck(
         key = resolve_card(card, card_db)
         if key:
             count = card.get('count', 1) if isinstance(card, dict) else 1
-            if key == leader_key or key == base_key:
+            card_data = card_db.get(key)
+            if (
+                key in (leader_key, base_key)
+                or (card_data and card_data.get("type") in ("Leader", "Base"))
+            ):
                 errors.append(f"Leader or base cannot be in sideboard: {key}")
             sideboard_cards[key] = sideboard_cards.get(key, 0) + count
             all_identities[key] = all_identities.get(key, 0) + count
         else:
             errors.append(f"Could not resolve card in sideboard: {card}")
     
-    leader_count = 1 if deck.get('leader') else 0
-    base_count = 1 if deck.get('base') else 0
-    
-    if leader_count != 1:
-        errors.append(f"Must have exactly 1 leader (found: {leader_count})")
-    if base_count != 1:
-        errors.append(f"Must have exactly 1 base (found: {base_count})")
-    
+    leader_counts = [entry.count for entry in structure.leaders]
+    base_counts = [entry.count for entry in structure.bases]
+    if len(leader_counts) != 1 or leader_counts[0] != 1:
+        errors.append(
+            "Must have exactly 1 leader "
+            f"(found: {sum(leader_counts)} in {len(leader_counts)} entries)"
+        )
+    if len(base_counts) != 1 or base_counts[0] != 1:
+        errors.append(
+            "Must have exactly 1 base "
+            f"(found: {sum(base_counts)} in {len(base_counts)} entries)"
+        )
+    if structure.secondleader:
+        errors.append("secondleader is not legal in Premier")
+
+    for key in deck_cards:
+        card_data = card_db.get(key)
+        if card_data and card_data.get("type") in ("Leader", "Base"):
+            errors.append(f"Leader or base cannot be in draw deck: {key}")
+
     deck_size = sum(deck_cards.values())
     if deck_size < 50:
         errors.append(f"Draw deck must be at least 50 cards (found: {deck_size})")

@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import constants as C
+import deck_structure as ds
 import swu_cards as sc
 from card_resolver import CardIndex, Resolved, UnresolvedCard
 from draw_odds import p_at_least_one
@@ -70,21 +71,6 @@ def _display_name(card: CardData) -> str:
 
 def _code(card: CardData) -> str:
     return f"{card.get('set', '')}{card.get('number', '')}"
-
-
-def _detect_format(content: str) -> str:
-    try:
-        data = json.loads(content)
-    except json.JSONDecodeError:
-        return "text"
-    if isinstance(data, list):
-        return "flat"
-    if isinstance(data, dict):
-        if isinstance(data.get("mainDeck"), list):
-            return "case"
-        if isinstance(data.get("deck"), list):
-            return "swudb_json"
-    return "json"
 
 
 def _db_meta(
@@ -139,103 +125,6 @@ def _entry_count(entry: Any) -> int:
         return int(entry.get("count", 1))
     except (TypeError, ValueError):
         return 1
-
-
-def _zone_counts(
-    content: str,
-    deck_format: str,
-) -> Optional[Tuple[List[int], List[int]]]:
-    """Count leader/base entries from the raw input.
-
-    ``validate_deck.load_deck`` keeps only the last leader/base entry and loses
-    its count, so the analysis layer re-reads the raw JSON to enforce
-    "exactly one leader, exactly one base". Text input returns ``None`` and
-    falls back to the presence check.
-    """
-    if deck_format == "text":
-        # Parse text format to extract leaders and bases
-        leaders: List[int] = []
-        bases: List[int] = []
-        lines = content.strip().split('\n')
-        current_section: Optional[str] = None
-        
-        for line in lines:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            if line.lower() in ['leader', 'leaders']:
-                current_section = 'leader'
-                continue
-            elif line.lower() in ['base', 'bases']:
-                current_section = 'base'
-                continue
-            elif line.lower() in ['maindeck', 'main deck', 'main']:
-                current_section = 'done'
-                continue
-            elif line.lower() in ['sideboard', 'side board']:
-                current_section = 'done'
-                continue
-            
-            # Parse card line
-            if '|' in line:
-                parts = [p.strip() for p in line.split('|')]
-                if len(parts) < 2:
-                    continue
-            else:
-                parts = line.split(None, 1)
-                if len(parts) != 2:
-                    continue
-            try:
-                count = int(parts[0])
-            except ValueError:
-                continue
-            
-            if current_section == 'leader':
-                leaders.append(count)
-            elif current_section == 'base':
-                bases.append(count)
-        
-        return leaders, bases
-    try:
-        data = json.loads(content)
-    except json.JSONDecodeError:
-        return None
-
-    if deck_format == "case" and isinstance(data, dict):
-        leaders = []
-        bases = []
-        for entry in data.get("mainDeck") or []:
-            if not isinstance(entry, dict):
-                continue
-            card = entry.get("card") or {}
-            type_field = card.get("type")
-            type_name = type_field.get("name") if isinstance(type_field, dict) else type_field
-            if type_name == "Leader":
-                leaders.append(_entry_count(entry))
-            elif type_name == "Base":
-                bases.append(_entry_count(entry))
-        return leaders, bases
-
-    if deck_format == "flat" and isinstance(data, list):
-        leaders = []
-        bases = []
-        for entry in data:
-            if not isinstance(entry, dict):
-                continue
-            type_field = entry.get("type")
-            type_name = type_field.get("name") if isinstance(type_field, dict) else type_field
-            if type_name in ("Leader", "leaders"):
-                leaders.append(_entry_count(entry))
-            elif type_name in ("Base", "bases"):
-                bases.append(_entry_count(entry))
-        return leaders, bases
-
-    if isinstance(data, dict):
-        leaders = [_entry_count(data["leader"])] if isinstance(data.get("leader"), dict) else []
-        bases = [_entry_count(data["base"])] if isinstance(data.get("base"), dict) else []
-        return leaders, bases
-
-    return None
 
 
 def _card_ref(
@@ -367,7 +256,7 @@ def _legality(
     side_counts: "Counter[Tuple[str, str]]",
     unresolved: List[Dict[str, Any]],
     card_db: Dict[Tuple[str, str], CardData],
-    zone_counts: Optional[Tuple[List[int], List[int]]],
+    structure: ds.DeckStructure,
 ) -> Dict[str, Any]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -384,12 +273,19 @@ def _legality(
         f"{len(unresolved)} unresolved card reference(s)" if unresolved else "All card references resolved",
     )
 
-    leader_counts = zone_counts[0] if zone_counts is not None else None
-    base_counts = zone_counts[1] if zone_counts is not None else None
+    leader_counts = [entry.count for entry in structure.leaders]
+    base_counts = [entry.count for entry in structure.bases]
     leader_ok, leader_detail = _zone_check("leader", leader, leader_counts)
     base_ok, base_detail = _zone_check("base", base, base_counts)
     check("leader", leader_ok, leader_detail)
     check("base", base_ok, base_detail)
+    check(
+        "secondleader",
+        not structure.secondleader,
+        "No secondleader field"
+        if not structure.secondleader
+        else "secondleader is not legal in Premier",
+    )
     check(
         "leader_type",
         leader is None or leader.card.get("type") == "Leader",
@@ -896,7 +792,8 @@ def build_analysis(
     deck_path = Path(deck_path)
     content = deck_path.read_text(encoding="utf-8")
     input_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    deck_format = _detect_format(content)
+    structure = ds.parse_structure(content)
+    deck_format = structure.format
 
     if card_db_path is None:
         card_db_path = C.CARD_DB_PATH
@@ -927,9 +824,8 @@ def build_analysis(
 
     n = sum(main_counts.values())
     db = _db_meta(card_db_path, card_db)
-    zone_counts = _zone_counts(content, deck_format)
     legality = _legality(
-        leader, base, main_counts, side_counts, unresolved, card_db, zone_counts
+        leader, base, main_counts, side_counts, unresolved, card_db, structure
     )
     legality["aspect_penalty"] = _aspect_penalty(leader, base, main_counts, card_repository)
     composition = _composition(main_counts, card_db, db["data_as_of"], cm_index)

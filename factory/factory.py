@@ -308,6 +308,24 @@ def resolve_worktree(value: str | None) -> Path:
     return Path(value).resolve() if value else ROOT
 
 
+def packet_worktree(item: dict[str, Any], value: str | None) -> Path:
+    """Resolve the tree the packet takes evidence from.
+
+    Without --worktree, use the factory-owned worktree for the item. Never fall
+    back to the control worktree: that produces green evidence for other code.
+    """
+    if value:
+        return Path(value).expanduser().resolve()
+    item_id = str(item["id"]).lower()
+    worktree = DEFAULT_WORKTREES.expanduser().resolve() / item_id
+    if not worktree.is_dir():
+        raise FactoryError(
+            f"no worktree for {item_id} at {worktree}; "
+            f"run 'new {item_id}' or pass --worktree"
+        )
+    return worktree
+
+
 def require_worktree(cwd: Path) -> None:
     """Fail closed unless cwd is a git worktree root."""
     if not cwd.is_dir():
@@ -871,8 +889,11 @@ def cmd_packet(args: argparse.Namespace) -> int:
     ensure_control()
     data = load_backlog()
     item = find_item(data, args.item)
-    cwd = resolve_worktree(args.worktree)
+    cwd = packet_worktree(item, args.worktree)
     require_worktree(cwd)
+    branch = git_output(["branch", "--show-current"], cwd) or "(detached)"
+    expected_branch = f"factory/{item['id'].lower()}"
+    foreign_worktree = branch != expected_branch
     checks = [] if args.no_check else collect_checks(cwd)
     if args.no_check:
         gate_code = EXIT_NOT_RUN
@@ -898,6 +919,9 @@ def cmd_packet(args: argparse.Namespace) -> int:
         }:
             gate_code = strictest_gate(gate_code, EXIT_NOT_RUN)
 
+    if foreign_worktree:
+        gate_code = strictest_gate(gate_code, EXIT_NOT_RUN)
+
     if not args.no_check:
         passed, failed, skipped = gate_counts(checks)
         check_label = gate_result(checks, allow_skip=args.allow_skip)[1]
@@ -908,7 +932,6 @@ def cmd_packet(args: argparse.Namespace) -> int:
 
     base_ref = args.base
     base_sha = resolve_base(base_ref, cwd)
-    branch = git_output(["branch", "--show-current"], cwd) or "(detached)"
     head = git_output(["rev-parse", "HEAD"], cwd) or "unknown"
     merge_base = git_output(["merge-base", base_ref, "HEAD"], cwd) or "unknown"
     commits = git_output(["log", "--oneline", f"{base_ref}..HEAD"], cwd) or "(no commits)"
@@ -925,7 +948,9 @@ def cmd_packet(args: argparse.Namespace) -> int:
         f"# Review packet — {item['id']}",
         "",
         f"- Backlog: `{backlog_path()}`",
-        f"- Branch: `{branch}`",
+        f"- Branch: `{branch}`"
+        + (" — NOT THE ITEM WORKTREE" if foreign_worktree else ""),
+        f"- Expected branch: `{expected_branch}`",
         f"- HEAD: `{head}`",
         f"- Base: `{base_ref}` @ `{base_sha[:12]}`",
         f"- Merge base: `{merge_base[:12]}`",
@@ -935,6 +960,12 @@ def cmd_packet(args: argparse.Namespace) -> int:
         "## Verification",
         "",
     ]
+    if foreign_worktree:
+        lines += [
+            f"WARNING: NOT THE ITEM WORKTREE — expected branch `{expected_branch}`. "
+            "The gate is NOT RUN.",
+            "",
+        ]
     if checks:
         lines += ["| Check | Status | Detail |", "|---|---|---|"]
         for check in checks:

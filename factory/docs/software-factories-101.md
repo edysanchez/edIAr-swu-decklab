@@ -220,6 +220,10 @@ The gate is fail-closed:
 - `--no-oracle` is `2` when the item declares oracle cases or is T3.
 - `--allow-skip` waives `SKIP` checks, never the oracle.
 - A red oracle is `1` for every item, not only T3.
+- Without `--worktree`, the packet resolves `$FACTORY_WORKTREES/<id>` and
+  exits `3` if it is missing. It never falls back to the control worktree.
+- A branch other than `factory/<id>` is stamped `NOT THE ITEM WORKTREE` and
+  the gate is `2` (NOT RUN).
 
 ### 4.8 Council
 
@@ -459,7 +463,8 @@ From the control worktree:
 python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
 python3 factory/factory.py check
-python3 factory/factory.py packet example-path-config
+python3 factory/factory.py packet example-path-config \
+  --worktree /tmp/opencode/factory-worktrees/example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
 ```
@@ -480,7 +485,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
   `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 60 tooling tests and an 8-check verification bundle.
+- The core has 63 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.
@@ -490,7 +495,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,086 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,116 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is not a workflow: it is a **synthetic fixture** to make the
   oracle PR-safe, then connect it to CI in advisory mode.

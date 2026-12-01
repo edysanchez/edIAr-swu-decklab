@@ -53,7 +53,8 @@ export FACTORY_CONTROL=/path/to/control
 python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
 python3 factory/factory.py check
-python3 factory/factory.py packet example-path-config
+python3 factory/factory.py packet example-path-config \
+  --worktree /tmp/opencode/factory-worktrees/example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
 ```
@@ -91,6 +92,12 @@ python3 factory/factory.py status --worktree /tmp/opencode/factory-worktrees/exa
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle --worktree /tmp/opencode/factory-worktrees/example-path-config
 ```
+
+Without `--worktree`, `packet` looks in `$FACTORY_WORKTREES/<id>` (default
+`/tmp/opencode/factory-worktrees/<id>`) and exits `3` if that worktree is
+missing. It never falls back to the control worktree. If the branch is not
+`factory/<id>`, the packet is stamped `NOT THE ITEM WORKTREE` and the gate is
+`2` (NOT RUN).
 
 ## Control worktree
 

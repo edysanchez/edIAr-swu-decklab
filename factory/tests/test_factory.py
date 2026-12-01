@@ -18,6 +18,7 @@ sys.path.insert(0, str(FACTORY_DIR))
 import factory  # noqa: E402
 
 EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
+CONTROL_WORKTREE = str(FACTORY_DIR.parent)
 
 
 def make_item(item_id: str, **overrides: object) -> dict:
@@ -110,7 +111,15 @@ class CliGateTests(unittest.TestCase):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = factory.main(
-                ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
+                [
+                    "packet",
+                    "example-path-config",
+                    "--worktree",
+                    CONTROL_WORKTREE,
+                    "--no-check",
+                    "--base",
+                    "HEAD",
+                ]
             )
         self.assertEqual(code, 2)
         self.assertIn("Gate: not run", buf.getvalue())
@@ -121,7 +130,14 @@ class CliGateTests(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 code = factory.main(
-                    ["packet", "example-path-config", "--base", "HEAD"]
+                    [
+                        "packet",
+                        "example-path-config",
+                        "--worktree",
+                        CONTROL_WORKTREE,
+                        "--base",
+                        "HEAD",
+                    ]
                 )
         self.assertEqual(code, 2)
         self.assertIn("NOT RUN", buf.getvalue())
@@ -138,12 +154,15 @@ class CliGateTests(unittest.TestCase):
                     [
                         "packet",
                         "example-path-config",
+                        "--worktree",
+                        CONTROL_WORKTREE,
                         "--base",
                         "HEAD",
                     ]
                 )
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)
         text = buf.getvalue()
+        self.assertIn("NOT THE ITEM WORKTREE", text)
         for field in (
             "Branch:",
             "HEAD:",
@@ -161,6 +180,8 @@ class CliGateTests(unittest.TestCase):
                 [
                     "packet",
                     "example-path-config",
+                    "--worktree",
+                    CONTROL_WORKTREE,
                     "--no-check",
                     "--base",
                     "no-such-base",
@@ -196,7 +217,14 @@ class CliGateTests(unittest.TestCase):
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         code = factory.main(
-                            ["packet", "rules-item", "--base", "HEAD"]
+                            [
+                                "packet",
+                                "rules-item",
+                                "--worktree",
+                                CONTROL_WORKTREE,
+                                "--base",
+                                "HEAD",
+                            ]
                         )
             finally:
                 if old is None:
@@ -232,7 +260,14 @@ class CliGateTests(unittest.TestCase):
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         code = factory.main(
-                            ["packet", "rules-item", "--base", "HEAD"]
+                            [
+                                "packet",
+                                "rules-item",
+                                "--worktree",
+                                CONTROL_WORKTREE,
+                                "--base",
+                                "HEAD",
+                            ]
                         )
             finally:
                 if old is None:
@@ -289,7 +324,15 @@ class PacketGateTests(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 code = factory.main(
-                    ["packet", item["id"], "--base", "HEAD", *extra]
+                    [
+                        "packet",
+                        item["id"],
+                        "--worktree",
+                        CONTROL_WORKTREE,
+                        "--base",
+                        "HEAD",
+                        *extra,
+                    ]
                 )
         return code, buf.getvalue()
 
@@ -337,6 +380,98 @@ class PacketGateTests(unittest.TestCase):
         )
         self.assertEqual(code, 3)
         self.assertIn("oracle error", text)
+
+
+class PacketWorktreeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.worktrees = Path(self._tmp.name) / "worktrees"
+        self.worktrees.mkdir()
+        self.item_id = f"packet-item-{uuid.uuid4().hex[:8]}"
+        self.backlog = Path(self._tmp.name) / "backlog.json"
+        self.backlog.write_text(
+            json.dumps(make_backlog(make_item(self.item_id))), encoding="utf-8"
+        )
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_BACKLOG"] = str(self.backlog)
+        os.environ["FACTORY_CONTROL"] = CONTROL_WORKTREE
+        self.addCleanup(self._restore_env)
+        self._worktrees_patch = mock.patch.object(
+            factory, "DEFAULT_WORKTREES", self.worktrees
+        )
+        self._worktrees_patch.start()
+        self.addCleanup(self._worktrees_patch.stop)
+        self.created: list[tuple[Path, str]] = []
+        self.addCleanup(self._remove_worktrees)
+
+    def _restore_env(self) -> None:
+        for name, old in (
+            ("FACTORY_BACKLOG", self._old_backlog),
+            ("FACTORY_CONTROL", self._old_control),
+        ):
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    def _remove_worktrees(self) -> None:
+        for path, branch in reversed(self.created):
+            factory.run(
+                ["git", "worktree", "remove", "--force", str(path)],
+                cwd=factory.ROOT,
+            )
+            factory.run(["git", "branch", "-D", branch], cwd=factory.ROOT)
+
+    def add_worktree(self, branch: str) -> Path:
+        path = self.worktrees / self.item_id
+        proc = factory.run(
+            ["git", "worktree", "add", "-b", branch, str(path), "HEAD"],
+            cwd=factory.ROOT,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.created.append((path, branch))
+        return path
+
+    def packet(self, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = factory.main(
+                ["packet", self.item_id, "--base", "HEAD", *extra]
+            )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_default_resolves_the_item_worktree(self) -> None:
+        self.add_worktree(f"factory/{self.item_id}")
+        with mock.patch.object(
+            factory,
+            "collect_checks",
+            return_value=[make_check("tests", "PASS")],
+        ):
+            code, text, _ = self.packet()
+        self.assertEqual(code, 0)
+        self.assertIn(f"Branch: `factory/{self.item_id}`", text)
+        self.assertNotIn("NOT THE ITEM WORKTREE", text)
+
+    def test_missing_default_worktree_errors(self) -> None:
+        with mock.patch.object(factory, "collect_checks") as collect:
+            code, _, err = self.packet()
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("no worktree", err)
+        collect.assert_not_called()
+
+    def test_wrong_default_branch_is_not_green(self) -> None:
+        self.add_worktree(f"wrong/{self.item_id}")
+        with mock.patch.object(
+            factory,
+            "collect_checks",
+            return_value=[make_check("tests", "PASS")],
+        ):
+            code, text, _ = self.packet()
+        self.assertEqual(code, factory.EXIT_NOT_RUN)
+        self.assertIn("NOT THE ITEM WORKTREE", text)
+        self.assertIn(f"factory/{self.item_id}", text)
 
 
 class ControlWorktreeTests(unittest.TestCase):
@@ -533,6 +668,8 @@ class NewTransactionTests(unittest.TestCase):
                     [
                         "packet",
                         self.item_id,
+                        "--worktree",
+                        CONTROL_WORKTREE,
                         "--no-check",
                         "--base",
                         "HEAD",
@@ -676,7 +813,15 @@ class BacklogTests(unittest.TestCase):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = factory.main(
-                ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
+                [
+                    "packet",
+                    "example-path-config",
+                    "--worktree",
+                    CONTROL_WORKTREE,
+                    "--no-check",
+                    "--base",
+                    "HEAD",
+                ]
             )
         self.assertEqual(code, 2)
         text = buf.getvalue()

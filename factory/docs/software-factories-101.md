@@ -517,7 +517,7 @@ _Status as of 2026-12-01; branch names and counts drift._
   is stacked in PR #12 on `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 101 tooling tests and an 8-check verification bundle.
+- The core has 105 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.

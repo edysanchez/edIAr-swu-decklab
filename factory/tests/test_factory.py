@@ -715,6 +715,11 @@ class OracleContractTests(unittest.TestCase):
         argv = self.argv()
         self.assertIn("--cases", argv)
         self.assertEqual(argv[argv.index("--cases") + 1], str(self.cases))
+        self.assertIn("--worktree", argv)
+        self.assertEqual(
+            argv[argv.index("--worktree") + 1],
+            str(factory.ROOT),
+        )
         self.assertIn("--json", argv)
 
     def test_oracle_command_runs_the_cli_with_cases(self) -> None:
@@ -844,6 +849,24 @@ class ControlWorktreeTests(unittest.TestCase):
                 code = factory.main(
                     ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
                 )
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("control worktree", err.getvalue())
+
+    def test_show_rejects_non_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["FACTORY_CONTROL"] = tmp
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(["show", "example-path-config"])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("control worktree", err.getvalue())
+
+    def test_oracle_rejects_non_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["FACTORY_CONTROL"] = tmp
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(["oracle"])
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertIn("control worktree", err.getvalue())
 
@@ -1099,6 +1122,17 @@ class DataLinkTests(unittest.TestCase):
         self.assertEqual(self.new(), 0)
         self.assertFalse((self.worktree / "data").exists())
 
+    def test_failure_removes_the_data_link(self) -> None:
+        self.commit_base()
+        self.add_data()
+        with mock.patch.object(
+            factory, "save_backlog", side_effect=OSError("boom")
+        ):
+            code = self.new()
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertFalse(self.worktree.exists())
+        self.assertFalse(factory.branch_exists(self.branch))
+
 
 class ExampleBacklogTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -1253,6 +1287,26 @@ class ErrorExitTests(unittest.TestCase):
             factory.main(["nope"])
         self.assertEqual(ctx.exception.code, factory.EXIT_ERROR)
         self.assertIn("error:", err.getvalue())
+
+    def test_new_refuses_the_shipped_example(self) -> None:
+        before = EXAMPLE_BACKLOG.read_bytes()
+        os.environ["FACTORY_BACKLOG"] = str(EXAMPLE_BACKLOG)
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(
+                    [
+                        "new",
+                        "example-path-config",
+                        "--base",
+                        "HEAD",
+                        "--worktree-dir",
+                        tmp,
+                    ]
+                )
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("template", err.getvalue())
+        self.assertEqual(EXAMPLE_BACKLOG.read_bytes(), before)
 
 
 class BacklogTests(unittest.TestCase):
@@ -1477,8 +1531,9 @@ class WorktreeValidationTests(unittest.TestCase):
         factory.require_worktree(FACTORY_DIR.parent)
 
     def test_require_worktree_rejects_missing_path(self) -> None:
-        with self.assertRaises(factory.FactoryError):
-            factory.require_worktree(Path("/tmp/opencode/no-such-worktree"))
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(factory.FactoryError):
+                factory.require_worktree(Path(tmp) / "missing")
 
     def test_require_worktree_rejects_non_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

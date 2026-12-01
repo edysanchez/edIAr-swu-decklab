@@ -98,6 +98,48 @@ flowchart LR
   K --> L[Status done + metric + cleanup]
 ```
 
+The same flow with the current gates and exit codes:
+
+```mermaid
+flowchart TD
+    A["Backlog: item ready"] --> B{"Run from control worktree?"}
+    B -- "no" --> B1["exit 3: run from control"]
+    B -- "yes" --> C["factory new ID"]
+    C --> C1{"Resolved backlog is the example?"}
+    C1 -- "yes" --> C2["exit 3: copy it or set FACTORY_BACKLOG"]
+    C1 -- "no" --> C3["lock backlog + preflight"]
+    C3 --> C4{"ready, WIP below limit, base/branch/worktree valid?"}
+    C4 -- "no" --> C5["exit 3: no side effects"]
+    C4 -- "yes" --> C6["branch factory/ID + worktree + data link + status doing"]
+    C6 --> D["Red test in item worktree"]
+    D --> E["Implement the product change"]
+    E --> F["factory check --worktree ITEM"]
+    F --> F1{"FAIL?"}
+    F1 -- "yes" --> F2["exit 1: fix"]
+    F1 -- "no" --> F3{"SKIP?"}
+    F3 -- "yes" --> F4["exit 2: install data/tools or --allow-skip"]
+    F3 -- "no" --> G["factory oracle --worktree ITEM"]
+    G --> G1{"Oracle result"}
+    G1 -- "fail" --> G2["exit 1: fix"]
+    G1 -- "error" --> G3["exit 3: fix runner"]
+    G1 -- "skip / not installed" --> G4["exit 2: NOT RUN"]
+    G1 -- "pass / no cases" --> H["factory packet ID --worktree ITEM"]
+    H --> H1{"Branch is factory/ID?"}
+    H1 -- "no" --> H2["stamp NOT THE ITEM WORKTREE; never green"]
+    H1 -- "yes" --> H3{"Final gate"}
+    H3 -- "PASS" --> I["exit 0: review packet"]
+    H3 -- "FAIL / NOT RUN / ERROR" --> I2["exit 1 / 2 / 3"]
+    H2 --> I2
+    I --> J{"Council trigger?"}
+    J -- "yes" --> J1["Human council"]
+    J -- "no" --> K["PR + CI"]
+    J1 --> K
+    K --> L{"CI green and human review?"}
+    L -- "no" --> E
+    L -- "yes" --> M["Human merge (no auto-merge)"]
+    M --> N["Cleanup worktree/branch + item done + metrics"]
+```
+
 ### 4.1 Intake
 
 An item enters the backlog only when it is **ready**:

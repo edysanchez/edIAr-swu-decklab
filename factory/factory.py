@@ -538,6 +538,13 @@ def gate_result(
     return EXIT_PASS, "PASS"
 
 
+_GATE_SEVERITY = {EXIT_PASS: 0, EXIT_NOT_RUN: 1, EXIT_FAIL: 2, EXIT_ERROR: 3}
+
+
+def strictest_gate(*codes: int) -> int:
+    return max(codes, key=lambda code: _GATE_SEVERITY.get(code, 3))
+
+
 def gate_counts(checks: list[dict[str, Any]]) -> tuple[int, int, int]:
     statuses = [str(check.get("status", "")) for check in checks]
     return (
@@ -868,27 +875,28 @@ def cmd_packet(args: argparse.Namespace) -> int:
     require_worktree(cwd)
     checks = [] if args.no_check else collect_checks(cwd)
     if args.no_check:
-        gate_code = EXIT_PASS
+        gate_code = EXIT_NOT_RUN
         gate_line = "Gate: not run (no checks requested)"
     else:
         gate_code, _ = gate_result(checks, allow_skip=args.allow_skip)
 
+    oracle_required = item.get("risk") == "T3" or bool(item.get("oracle"))
     oracle = oracle_status(
         cwd,
         item,
         requested=not args.no_check and not args.no_oracle,
     )
-    if not args.no_check and item.get("risk") == "T3":
+    if not args.no_check:
         if oracle["status"] == "error":
-            gate_code = EXIT_ERROR
-        elif oracle["status"] == "fail" and gate_code in (EXIT_PASS, EXIT_NOT_RUN):
-            gate_code = EXIT_FAIL
-        elif (
-            oracle["status"] in {"not run", "not installed"}
-            and gate_code == EXIT_PASS
-            and not args.allow_skip
-        ):
-            gate_code = EXIT_NOT_RUN
+            gate_code = strictest_gate(gate_code, EXIT_ERROR)
+        elif oracle["status"] == "fail":
+            gate_code = strictest_gate(gate_code, EXIT_FAIL)
+        elif oracle_required and oracle["status"] in {
+            "not run",
+            "not installed",
+            "not requested",
+        }:
+            gate_code = strictest_gate(gate_code, EXIT_NOT_RUN)
 
     if not args.no_check:
         passed, failed, skipped = gate_counts(checks)

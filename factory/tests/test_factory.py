@@ -112,7 +112,7 @@ class CliGateTests(unittest.TestCase):
             code = factory.main(
                 ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
             )
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)
         self.assertIn("Gate: not run", buf.getvalue())
 
     def test_packet_with_skip_returns_not_run(self) -> None:
@@ -128,16 +128,20 @@ class CliGateTests(unittest.TestCase):
 
     def test_packet_includes_revision_evidence(self) -> None:
         buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = factory.main(
-                [
-                    "packet",
-                    "example-path-config",
-                    "--no-check",
-                    "--base",
-                    "HEAD",
-                ]
-            )
+        with mock.patch.object(
+            factory,
+            "collect_checks",
+            return_value=[make_check("tests", "PASS")],
+        ):
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(
+                    [
+                        "packet",
+                        "example-path-config",
+                        "--base",
+                        "HEAD",
+                    ]
+                )
         self.assertEqual(code, 0)
         text = buf.getvalue()
         for field in (
@@ -238,6 +242,101 @@ class CliGateTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Oracle: fail", buf.getvalue())
         self.assertIn("oracle fail", buf.getvalue())
+
+
+class PacketGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self) -> None:
+        for name, old in (
+            ("FACTORY_BACKLOG", self._old_backlog),
+            ("FACTORY_CONTROL", self._old_control),
+        ):
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    def packet(
+        self,
+        item: dict,
+        *,
+        checks: list[dict] | None = None,
+        oracle: dict | None = None,
+        extra: tuple[str, ...] = (),
+    ) -> tuple[int, str]:
+        path = Path(self._tmp.name) / f"{item['id']}.json"
+        path.write_text(json.dumps(make_backlog(item)), encoding="utf-8")
+        os.environ["FACTORY_BACKLOG"] = str(path)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                mock.patch.object(
+                    factory,
+                    "collect_checks",
+                    return_value=checks or [make_check("tests", "PASS")],
+                )
+            )
+            if oracle is not None:
+                stack.enter_context(
+                    mock.patch.object(factory, "oracle_status", return_value=oracle)
+                )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(
+                    ["packet", item["id"], "--base", "HEAD", *extra]
+                )
+        return code, buf.getvalue()
+
+    def test_no_check_packet_is_not_run(self) -> None:
+        code, text = self.packet(make_item("plain"), extra=("--no-check",))
+        self.assertEqual(code, 2)
+        self.assertIn("Gate: not run", text)
+
+    def test_no_oracle_on_t3_is_not_run(self) -> None:
+        item = make_item("rules", risk="T3", oracle=["case"])
+        code, text = self.packet(item, extra=("--no-oracle",))
+        self.assertEqual(code, 2)
+        self.assertIn("Oracle: not requested", text)
+
+    def test_no_oracle_with_declared_cases_is_not_run(self) -> None:
+        item = make_item("plain", risk="T1", oracle=["case"])
+        code, text = self.packet(item, extra=("--no-oracle",))
+        self.assertEqual(code, 2)
+        self.assertIn("Oracle: not requested", text)
+
+    def test_allow_skip_does_not_waive_t3_oracle(self) -> None:
+        item = make_item("rules", risk="T3", oracle=["case"])
+        code, text = self.packet(
+            item,
+            oracle={"status": "not installed", "detail": "no oracle integration"},
+            extra=("--allow-skip",),
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("oracle not installed", text)
+
+    def test_oracle_fail_blocks_a_t1_item(self) -> None:
+        item = make_item("plain", risk="T1", oracle=["case"])
+        code, text = self.packet(
+            item,
+            oracle={"status": "fail", "detail": "1 failed"},
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("oracle fail", text)
+
+    def test_oracle_error_blocks_a_t1_item(self) -> None:
+        item = make_item("plain", risk="T1", oracle=["case"])
+        code, text = self.packet(
+            item,
+            oracle={"status": "error", "detail": "1 error"},
+        )
+        self.assertEqual(code, 3)
+        self.assertIn("oracle error", text)
 
 
 class ControlWorktreeTests(unittest.TestCase):
@@ -441,7 +540,7 @@ class NewTransactionTests(unittest.TestCase):
                         str(out),
                     ]
                 )
-            self.assertEqual(code, 0)
+            self.assertEqual(code, 2)
             self.assertTrue(out.exists())
             self.assertIn("Review packet", out.read_text(encoding="utf-8"))
 
@@ -524,7 +623,7 @@ class BacklogTests(unittest.TestCase):
             code = factory.main(
                 ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
             )
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)
         text = buf.getvalue()
         self.assertIn("Review packet — example-path-config", text)
         self.assertIn("Human gates", text)

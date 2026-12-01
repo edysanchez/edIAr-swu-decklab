@@ -211,9 +211,15 @@ The packet contains:
 - failure output;
 - human gates and council triggers.
 
-Use `--base <ref>` to choose the base (default `origin/main`) and `--no-oracle`
-to skip the domain gate explicitly. It is the PR body or the evidence for the
-reviewer.
+Use `--base <ref>` to choose the base (default `origin/main`). It is the PR body
+or the evidence for the reviewer.
+
+The gate is fail-closed:
+
+- `--no-check` is `2` (NOT RUN), never green.
+- `--no-oracle` is `2` when the item declares oracle cases or is T3.
+- `--allow-skip` waives `SKIP` checks, never the oracle.
+- A red oracle is `1` for every item, not only T3.
 
 ### 4.8 Council
 
@@ -257,8 +263,9 @@ gh pr create --base main --head factory/legality-parity \
 | `packet <id>` | yes | yes | optional file | 0 / 1 / 2 / 3 |
 
 `check` and `packet` are fail-closed: `SKIP` is `2` unless `--allow-skip` is
-explicit. `packet` adds the oracle to the gate for T3 items. `new` preflights
-and rolls back on failure.
+explicit. `packet` adds the oracle to the gate for every item that declares
+cases, and T3 items must have one; `--no-check`, `--no-oracle` on those items,
+and a red oracle are never green. `new` preflights and rolls back on failure.
 
 ### 4.11 Close and learn
 
@@ -452,7 +459,7 @@ From the control worktree:
 python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
 python3 factory/factory.py check
-python3 factory/factory.py packet example-path-config --no-check
+python3 factory/factory.py packet example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
 ```
@@ -475,7 +482,8 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 - The core ships an example backlog; the SWU integration ships the real queue.
 - The core has 50 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
-  `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit.
+  `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
+  waiver never covers the oracle.
 - The SWU integration oracle is red for `legality-parity`; that is the expected
   result.
 - The expected values are **proposals** (`frozen_by` awaiting human review).

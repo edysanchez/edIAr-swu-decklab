@@ -138,8 +138,10 @@ allows:
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. By default
 `check` and `packet` exit `2` (NOT RUN) when any check is a `SKIP`; use
-`--allow-skip` to accept the waiver explicitly. Exit codes: `0` PASS, `1` FAIL,
-`2` NOT RUN, `3` ERROR. Install the declared tools with:
+`--allow-skip` to accept the waiver explicitly. The waiver covers skipped
+checks only: `packet --no-check` is `2`, `--no-oracle` on an item with declared
+cases (or T3) is `2`, and a red oracle is `1` for every item. Exit codes:
+`0` PASS, `1` FAIL, `2` NOT RUN, `3` ERROR. Install the declared tools with:
 
 ```bash
 python3 -m pip install ".[dev]"

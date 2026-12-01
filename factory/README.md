@@ -41,7 +41,13 @@ cross-cutting, scope, or a failing oracle.
 
 ## Quick start
 
-From the control worktree (the one containing `factory/`):
+From the control worktree — the worktree that owns the queue:
+
+```bash
+# During the spike, name it explicitly. After the factory lands on main,
+# the first `git worktree list` entry is the control.
+export FACTORY_CONTROL=/path/to/control
+```
 
 ```bash
 python3 factory/factory.py list
@@ -71,7 +77,9 @@ That command:
   `FACTORY_BACKLOG`).
 
 The item worktree is a clean checkout; the factory control plane stays in the
-control worktree. Run checks against it with `--worktree`:
+control worktree. Queue commands (`list`, `show`, `new`, `packet`, `oracle`)
+refuse to run from an item worktree. Run checks against an item worktree with
+`--worktree`:
 
 ```bash
 python3 factory/factory.py check --worktree /tmp/opencode/factory-worktrees/example-path-config
@@ -80,6 +88,13 @@ python3 factory/factory.py status --worktree /tmp/opencode/factory-worktrees/exa
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle --worktree /tmp/opencode/factory-worktrees/example-path-config
 ```
+
+## Control worktree
+
+The control worktree owns the queue. `FACTORY_CONTROL` overrides the default;
+otherwise the first entry of `git worktree list --porcelain` is the control.
+`list`, `show`, `new`, `packet` and `oracle` refuse to run outside it and print
+the resolved backlog. `check` and `status` can run from any worktree.
 
 ## Backlog
 

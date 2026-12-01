@@ -318,6 +318,33 @@ def require_worktree(cwd: Path) -> None:
         raise FactoryError(f"not a worktree root: {cwd} (root: {top})")
 
 
+def control_root() -> Path:
+    """Return the control worktree.
+
+    During the spike, set ``FACTORY_CONTROL`` to the worktree that owns the
+    queue. After the factory lands on ``main``, the first entry of
+    ``git worktree list --porcelain`` is the control.
+    """
+    env = os.environ.get("FACTORY_CONTROL")
+    if env:
+        return Path(env).expanduser().resolve()
+    proc = run(["git", "worktree", "list", "--porcelain"], cwd=ROOT)
+    if proc.returncode != 0:
+        raise FactoryError(f"cannot list worktrees from {ROOT}")
+    for line in proc.stdout.splitlines():
+        if line.startswith("worktree "):
+            return Path(line[len("worktree ") :]).resolve()
+    raise FactoryError(f"no worktree found for {ROOT}")
+
+
+def ensure_control() -> Path:
+    """Refuse queue commands outside the control worktree."""
+    control = control_root()
+    if ROOT.resolve() != control:
+        raise FactoryError(f"not the control worktree; run from {control}")
+    return control
+
+
 def module_available(name: str) -> bool:
     try:
         return importlib.util.find_spec(name) is not None
@@ -535,12 +562,18 @@ def print_checks(checks: list[dict[str, Any]], show_output: bool = False) -> Non
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    print(render_list(load_backlog(), show_all=args.all))
+    ensure_control()
+    data = load_backlog()
+    print(f"Backlog: {backlog_path()}")
+    print(render_list(data, show_all=args.all))
     return 0
 
 
 def cmd_show(args: argparse.Namespace) -> int:
-    print(render_item(find_item(load_backlog(), args.item)))
+    ensure_control()
+    data = load_backlog()
+    print(f"Backlog: {backlog_path()}")
+    print(render_item(find_item(data, args.item)))
     return 0
 
 
@@ -564,6 +597,7 @@ def ignore_data_link(worktree: Path) -> None:
 
 
 def cmd_new(args: argparse.Namespace) -> int:
+    ensure_control()
     data = load_backlog()
     item = find_item(data, args.item)
     if item.get("status") != "ready":
@@ -599,6 +633,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     item["status"] = "doing"
     save_backlog(data)
 
+    print(f"Backlog:  {backlog_path()}")
     print(f"Worktree: {worktree}")
     print(f"Branch:   {branch}")
     print(f"Base:     {base}")
@@ -675,6 +710,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_oracle(args: argparse.Namespace) -> int:
+    ensure_control()
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
     cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
@@ -696,6 +732,7 @@ def cmd_oracle(args: argparse.Namespace) -> int:
 
 
 def cmd_packet(args: argparse.Namespace) -> int:
+    ensure_control()
     data = load_backlog()
     item = find_item(data, args.item)
     cwd = resolve_worktree(args.worktree)
@@ -714,6 +751,8 @@ def cmd_packet(args: argparse.Namespace) -> int:
 
     lines = [
         f"# Review packet — {item['id']}",
+        "",
+        f"- Backlog: `{backlog_path()}`",
         "",
         render_item(item),
         "",

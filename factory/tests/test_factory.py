@@ -79,13 +79,19 @@ class GateTests(unittest.TestCase):
 class CliGateTests(unittest.TestCase):
     def setUp(self) -> None:
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
         os.environ["FACTORY_BACKLOG"] = str(EXAMPLE_BACKLOG)
+        os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
 
     def tearDown(self) -> None:
         if self._old_backlog is None:
             os.environ.pop("FACTORY_BACKLOG", None)
         else:
             os.environ["FACTORY_BACKLOG"] = self._old_backlog
+        if self._old_control is None:
+            os.environ.pop("FACTORY_CONTROL", None)
+        else:
+            os.environ["FACTORY_CONTROL"] = self._old_control
 
     def test_check_json_includes_summary(self) -> None:
         checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
@@ -117,10 +123,78 @@ class CliGateTests(unittest.TestCase):
         self.assertIn("NOT RUN", buf.getvalue())
 
 
+class ControlWorktreeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
+        os.environ["FACTORY_BACKLOG"] = str(EXAMPLE_BACKLOG)
+
+    def tearDown(self) -> None:
+        if self._old_control is None:
+            os.environ.pop("FACTORY_CONTROL", None)
+        else:
+            os.environ["FACTORY_CONTROL"] = self._old_control
+        if self._old_backlog is None:
+            os.environ.pop("FACTORY_BACKLOG", None)
+        else:
+            os.environ["FACTORY_BACKLOG"] = self._old_backlog
+
+    def test_control_root_uses_env(self) -> None:
+        self.assertEqual(factory.control_root(), FACTORY_DIR.parent.resolve())
+
+    def test_ensure_control_accepts_control(self) -> None:
+        factory.ensure_control()
+
+    def test_ensure_control_rejects_other(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["FACTORY_CONTROL"] = tmp
+            with self.assertRaises(factory.FactoryError):
+                factory.ensure_control()
+
+    def test_list_reports_resolved_backlog(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(["list"])
+        self.assertEqual(code, 0)
+        self.assertIn("Backlog:", buf.getvalue())
+
+    def test_list_rejects_non_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["FACTORY_CONTROL"] = tmp
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(["list"])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("control worktree", err.getvalue())
+
+    def test_new_rejects_non_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["FACTORY_CONTROL"] = tmp
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(["new", "example-path-config"])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("control worktree", err.getvalue())
+
+    def test_packet_rejects_non_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["FACTORY_CONTROL"] = tmp
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(
+                    ["packet", "example-path-config", "--no-check"]
+                )
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("control worktree", err.getvalue())
+
+
 class BacklogTests(unittest.TestCase):
     def setUp(self) -> None:
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
         os.environ["FACTORY_BACKLOG"] = str(EXAMPLE_BACKLOG)
+        os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
         self.data = factory.load_backlog()
 
     def tearDown(self) -> None:
@@ -128,6 +202,10 @@ class BacklogTests(unittest.TestCase):
             os.environ.pop("FACTORY_BACKLOG", None)
         else:
             os.environ["FACTORY_BACKLOG"] = self._old_backlog
+        if self._old_control is None:
+            os.environ.pop("FACTORY_CONTROL", None)
+        else:
+            os.environ["FACTORY_CONTROL"] = self._old_control
 
     def test_ids_are_unique(self) -> None:
         ids = [item["id"] for item in self.data["items"]]

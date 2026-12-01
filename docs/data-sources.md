@@ -12,8 +12,8 @@ Every value derived from these sources must carry the parameters described in
 Three sources are used by this project.
 
 ### swu-db (primary)
-- Base: <https://api.swu-db.com>
-- Endpoint used: `GET https://api.swu-db.com/cards/{SET}`
+- Base: <https://api.swu-db.com/sets> (the API root returns 403; use `/sets`)
+- Endpoint used: `GET https://api.swu-db.com/cards/HMW` (replace `HMW` with the set code)
 - Verified: 2026-10-26
 - Set coverage: all 51 sets listed on `/sets`. Premier sets are covered by 7
   requests (JTL, LOF, IBH, SEC, LAW, ASH, HMW).
@@ -48,7 +48,7 @@ Three sources are used by this project.
 
 ### SWU Meta Stats (meta, optional)
 - Site: <https://swumetastats.com> (verified 2026-10-26)
-- API base: `https://swumetastats.com/api`
+- API base: the `/api` path on <https://swumetastats.com>
 - Documentation: <https://swumetastats.com/api-docs>,
   <https://swumetastats.com/openapi.json> (OpenAPI 3.1), <https://swumetastats.com/llms.txt>
 - No authentication required. Abuse protection is enforced server-side;

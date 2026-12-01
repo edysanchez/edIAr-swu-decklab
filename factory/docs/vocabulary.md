@@ -25,7 +25,8 @@ priorities. They remain historical headings.
 | T3 | domain sign-off | Rules, legality or data; frozen oracle + human sign-off |
 | T4 | human-led design | Scope or architecture; humans lead |
 
-`data_touch: true` adds the data guard and the live case to any tier.
+`data_touch: true` marks the item for the manual live case. The data guard runs
+in every `check`, not only for data-touching items.
 
 ## Milestones
 

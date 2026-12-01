@@ -52,8 +52,10 @@ export FACTORY_CONTROL=/path/to/control
 ```bash
 python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
-python3 factory/factory.py check
-python3 factory/factory.py packet example-path-config \
+test -e factory/backlog.json || cp factory/backlog.example.json factory/backlog.json
+python3 factory/factory.py new example-path-config --base origin/main
+python3 factory/factory.py check --allow-skip          # no data/ in a core clone
+python3 factory/factory.py packet example-path-config --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
@@ -63,21 +65,21 @@ Create an item worktree. The shipped example is read-only, so copy it once (the
 integration ships its own `factory/backlog.json`):
 
 ```bash
-cp factory/backlog.example.json factory/backlog.json
+test -e factory/backlog.json || cp factory/backlog.example.json factory/backlog.json
 python3 factory/factory.py new example-path-config --base origin/main
 ```
 
 That command:
 
-- refuses to start unless the item is `ready` and WIP is 0;
+- refuses to start unless the item is `ready` and the configured `wip_limit` is
+  not reached (`doing` and `review` both count);
 - creates branch `factory/example-path-config` from `origin/main`;
 - creates a worktree under `/tmp/opencode/factory-worktrees/example-path-config`
   (override with `FACTORY_WORKTREES` or `--worktree-dir`);
-- symlinks `data/` from the control worktree so the real-data tests can run
-  (`--no-data-link` to skip);
-- marks the item `doing` in the resolved backlog
-  (`factory/backlog.json`, `factory/backlog.example.json` or
-  `FACTORY_BACKLOG`).
+- symlinks `data/` from the control worktree when it exists, so the real-data
+  tests can run (`--no-data-link` to skip);
+- marks the item `doing` in the resolved backlog (`factory/backlog.json` or
+  `FACTORY_BACKLOG`; the example is read-only).
 
 `new` preflights the branch, worktree, base and backlog. If any step fails, it
 rolls back the worktree, branch, data link and queue status.
@@ -138,7 +140,7 @@ allows:
 | Check | What it runs |
 |---|---|
 | `tests` | `python3 -m unittest discover -s skills/swu-review/tests` |
-| `data-guard` | `git ls-files data` must be empty |
+| `data-guard` | `git ls-files data skills/data` must be empty |
 | `tooling-tests` | `python3 -m unittest discover -s factory/tests` when present |
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
@@ -228,7 +230,8 @@ expected values from the implementation; that would turn the bug into the spec.
 | domain sign-off | T3 | rules, legality, data |
 | human-led design | T4 | scope, architecture |
 
-`data_touch: true` adds the data guard and the live case to any tier.
+`data_touch: true` marks the item for the manual live case. The data guard runs
+in every `check`, not only for data-touching items.
 
 Humans approve the design and the merge. Agents implement, run checks and
 assemble evidence. **Agents never merge.** There is no separate autonomy scale

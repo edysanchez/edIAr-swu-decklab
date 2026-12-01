@@ -90,6 +90,15 @@ class GateTests(unittest.TestCase):
             (0, "PASS WITH WAIVER"),
         )
 
+    def test_no_checks_is_not_run(self) -> None:
+        self.assertEqual(factory.gate_result([]), (2, "NOT RUN"))
+
+    def test_unknown_status_is_error(self) -> None:
+        self.assertEqual(
+            factory.gate_result([make_check("tests", "ERROR")]),
+            (3, "ERROR"),
+        )
+
 
 SKIP_TEST = (
     "import unittest\n"
@@ -127,6 +136,15 @@ class RunCheckTests(unittest.TestCase):
             "tests", [sys.executable, "-c", FAIL_TEST], factory.ROOT
         )
         self.assertEqual(result["status"], "FAIL")
+
+    def test_pytest_style_skip_is_skip(self) -> None:
+        result = factory.run_check(
+            "tests",
+            [sys.executable, "-c", "print('13 skipped')"],
+            factory.ROOT,
+        )
+        self.assertEqual(result["status"], "SKIP")
+        self.assertIn("13 skipped", result["detail"])
 
     def test_check_with_skipped_tests_is_not_run(self) -> None:
         checks = [factory.run_check("tests", [sys.executable, "-c", SKIP_TEST], factory.ROOT)]
@@ -245,23 +263,39 @@ class CliGateTests(unittest.TestCase):
         self.assertIn("NOT RUN", buf.getvalue())
 
     def test_packet_includes_revision_evidence(self) -> None:
+        real_git_output = factory.git_output
+
+        def fake_git_output(
+            args: list[str], cwd: Path, **kwargs: object
+        ) -> str | None:
+            if args == ["branch", "--show-current"]:
+                return "foreign-branch"
+            return real_git_output(args, cwd, **kwargs)
+
         buf = io.StringIO()
-        with mock.patch.object(
-            factory,
-            "collect_checks",
-            return_value=[make_check("tests", "PASS")],
+        with (
+            mock.patch.object(
+                factory,
+                "git_output",
+                side_effect=fake_git_output,
+            ),
+            mock.patch.object(
+                factory,
+                "collect_checks",
+                return_value=[make_check("tests", "PASS")],
+            ),
+            contextlib.redirect_stdout(buf),
         ):
-            with contextlib.redirect_stdout(buf):
-                code = factory.main(
-                    [
-                        "packet",
-                        "example-path-config",
-                        "--worktree",
-                        CONTROL_WORKTREE,
-                        "--base",
-                        "HEAD",
-                    ]
-                )
+            code = factory.main(
+                [
+                    "packet",
+                    "example-path-config",
+                    "--worktree",
+                    CONTROL_WORKTREE,
+                    "--base",
+                    "HEAD",
+                ]
+            )
         self.assertEqual(code, 2)
         text = buf.getvalue()
         self.assertIn("NOT THE ITEM WORKTREE", text)
@@ -483,6 +517,15 @@ class PacketGateTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("oracle error", text)
 
+    def test_foreign_worktree_warning_reports_the_final_gate(self) -> None:
+        item = make_item("plain", risk="T1")
+        code, text = self.packet(
+            item,
+            checks=[make_check("tests", "FAIL")],
+        )
+        self.assertEqual(code, factory.EXIT_FAIL)
+        self.assertIn("final gate: FAIL (1)", text)
+
 
 class PacketWorktreeTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -554,6 +597,7 @@ class PacketWorktreeTests(unittest.TestCase):
             code, text, _ = self.packet()
         self.assertEqual(code, 0)
         self.assertIn(f"Branch: `factory/{self.item_id}`", text)
+        self.assertIn(f"Worktree: `{self.worktrees / self.item_id}`", text)
         self.assertNotIn("NOT THE ITEM WORKTREE", text)
 
     def test_missing_default_worktree_errors(self) -> None:
@@ -574,6 +618,29 @@ class PacketWorktreeTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_NOT_RUN)
         self.assertIn("NOT THE ITEM WORKTREE", text)
         self.assertIn(f"factory/{self.item_id}", text)
+
+    def test_packet_fails_when_merge_base_is_missing(self) -> None:
+        self.add_worktree(f"factory/{self.item_id}")
+        real_git_output = factory.git_output
+
+        def fake_git_output(
+            args: list[str], cwd: Path, **kwargs: object
+        ) -> str | None:
+            if args and args[0] == "merge-base":
+                return None
+            return real_git_output(args, cwd, **kwargs)
+
+        with (
+            mock.patch.object(factory, "git_output", side_effect=fake_git_output),
+            mock.patch.object(
+                factory,
+                "collect_checks",
+                return_value=[make_check("tests", "PASS")],
+            ),
+        ):
+            code, _, err = self.packet()
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("cannot read merge base", err)
 
     def test_packet_out_writes_a_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -702,6 +769,17 @@ class OracleContractTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_NOT_RUN)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["status"], "not installed")
+
+    def test_oracle_status_rejects_pass_with_nonzero_exit(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}), exit_code=9)
+        status = factory.oracle_status(factory.ROOT, self.item)
+        self.assertEqual(status["status"], "error")
+
+    def test_oracle_json_rejects_pass_with_nonzero_exit(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}), exit_code=9)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = factory.main(["oracle", "--json"])
+        self.assertEqual(code, factory.EXIT_ERROR)
 
 
 class ControlWorktreeTests(unittest.TestCase):
@@ -920,6 +998,19 @@ class NewTransactionTests(unittest.TestCase):
         self.assertFalse(self.worktree.exists())
         self.assertFalse(factory.branch_exists(self.branch))
         self.assertEqual(self.item()["status"], "ready")
+
+    def test_rollback_does_not_delete_resources_it_did_not_create(self) -> None:
+        factory.run(["git", "branch", self.branch], cwd=factory.ROOT)
+        errors = factory.rollback_new(
+            self.worktree,
+            self.branch,
+            self.item(),
+            False,
+            False,
+            False,
+        )
+        self.assertEqual(errors, [])
+        self.assertTrue(factory.branch_exists(self.branch))
 
 
 class DataLinkTests(unittest.TestCase):
@@ -1149,6 +1240,20 @@ class ErrorExitTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertIn("error: git status failed", err)
 
+    def test_missing_argument_exits_error(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            factory.main(["packet"])
+        self.assertEqual(ctx.exception.code, factory.EXIT_ERROR)
+        self.assertIn("error:", err.getvalue())
+
+    def test_unknown_command_exits_error(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            factory.main(["nope"])
+        self.assertEqual(ctx.exception.code, factory.EXIT_ERROR)
+        self.assertIn("error:", err.getvalue())
+
 
 class BacklogTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -1171,6 +1276,13 @@ class BacklogTests(unittest.TestCase):
     def test_ids_are_unique(self) -> None:
         ids = [item["id"] for item in self.data["items"]]
         self.assertEqual(len(ids), len(set(ids)))
+
+    def test_wip_items_include_review(self) -> None:
+        data = make_backlog(make_item("review-item", status="review"))
+        self.assertEqual(
+            [item["id"] for item in factory.wip_items(data)],
+            ["review-item"],
+        )
 
     def test_render_list_contains_example(self) -> None:
         text = factory.render_list(self.data)
@@ -1288,6 +1400,11 @@ class MarkdownTests(unittest.TestCase):
         self.assertNotIn("inline.md", targets)
         self.assertNotIn("fenced.md", targets)
 
+    def test_fenced_block_extends_the_fence(self) -> None:
+        block = factory.fenced_block("a ``` b")
+        self.assertEqual(block[0], "````text")
+        self.assertEqual(block[-1], "````")
+
 
 class DataGuardTests(unittest.TestCase):
     def test_tracked_data_fails(self) -> None:
@@ -1309,6 +1426,19 @@ class DataGuardTests(unittest.TestCase):
             (repo / "data" / "cards.json").write_text("{}", encoding="utf-8")
             result = factory.check_data_guard(repo)
         self.assertEqual(result["status"], "PASS")
+
+    def test_tracked_skills_data_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            (repo / "skills" / "data").mkdir(parents=True)
+            (repo / "skills" / "data" / "cards.json").write_text(
+                "{}", encoding="utf-8"
+            )
+            factory.run(["git", "add", "skills/data/cards.json"], cwd=repo)
+            result = factory.check_data_guard(repo)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("skills/data", result["output"])
 
 
 class LinkCheckTests(unittest.TestCase):

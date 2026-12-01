@@ -3,7 +3,7 @@
 - **Status:** ready
 - **Priority:** now | next | later
 - **Process:** quick review | council + differential tests | domain sign-off | human-led design
-- **Milestone:** functional-core | shareable | distributable | optional-extensions | none
+- **Milestone:** functional-core | shareable | distributable | optional-extensions | null
 - **Data touch:** yes | no
 
 ## Problem

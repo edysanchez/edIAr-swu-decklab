@@ -41,7 +41,7 @@ organizes how correctness is demonstrated.
 - one worktree per item;
 - tests that fail before the implementation;
 - a verification bundle;
-- a domain oracle;
+- an optional domain oracle (integration);
 - a review packet;
 - human gates for design and merge.
 
@@ -54,7 +54,7 @@ A factory attacks that bottleneck with:
 
 - **small batches**: one item, one question, one PR;
 - **WIP=1**: one thing in progress at a time;
-- **evidence**: check, oracle, packet;
+- **evidence**: check, oracle (when integrated), packet;
 - **gates**: green means green, and everything else blocks;
 - **traceability**: every change has an item, a branch, and a metric.
 
@@ -66,7 +66,7 @@ A factory attacks that bottleneck with:
 |    decides what, approves design, freezes the oracle, merges  |
 +--------------------------------------------------------------+
 | 2. FACTORY (control plane)                                   |
-|    backlog, worktrees, checks, oracle runner, packets        |
+|    backlog, worktrees, checks, optional oracle, packets      |
 +--------------------------------------------------------------+
 | 3. SKILL (product)                                           |
 |    domain/, infrastructure/, scripts/, tests/, schema         |
@@ -105,7 +105,7 @@ An item enters the backlog only when it is **ready**:
 - one question;
 - reproduction or evidence;
 - acceptance test;
-- an oracle row if the process label is domain sign-off (T3);
+- an oracle row for T3; other tiers may declare one;
 - a risk tier and a priority (`now`, `next`, `later`);
 - a milestone and the current blocker, if any;
 - not blocked.
@@ -123,7 +123,7 @@ Run queue commands from the **control worktree**. During the spike, set
 
 ```bash
 export FACTORY_CONTROL=/path/to/control
-cp factory/backlog.example.json factory/backlog.json   # once, if absent
+test -e factory/backlog.json || cp factory/backlog.example.json factory/backlog.json
 python3 factory/factory.py new legality-parity --base origin/main
 ```
 
@@ -134,7 +134,8 @@ This creates:
 
 - branch `factory/legality-parity`;
 - worktree `/tmp/opencode/factory-worktrees/legality-parity`;
-- a `data/` link for the real-data tests;
+- a `data/` link when the control worktree has `data/` (`--no-data-link` to
+  skip);
 - the item marked as `doing`.
 
 `new` is transactional: it preflights the branch, worktree, base and backlog,
@@ -205,7 +206,9 @@ Install `data/` or pass `--allow-skip` explicitly.
 
 - `check` = mechanical gates: tests, data-guard, ruff, mypy, links.
 - `oracle` = domain gates: both CLIs against the expected values.
-- **Both must be green to merge.** A green `check` with a red `oracle` blocks.
+- **For items with oracle cases (T3 always), both must be green.** A green
+  `check` with a red `oracle` blocks. Items without oracle cases only need
+  `check`.
 - If the change touches data, run the live Poggle case; the local `check` does
   not do it.
 
@@ -224,7 +227,8 @@ The packet contains:
 - commits and committed diff (`base...HEAD`);
 - uncommitted status and diff;
 - check table with PASS/FAIL/SKIP;
-- oracle status (`pass`, `fail`, `not run`, `not installed`, `not requested`);
+- oracle status (`pass`, `fail`, `error`, `not run`, `not installed`,
+  `not requested`);
 - failure output;
 - human gates and council triggers.
 
@@ -236,11 +240,12 @@ The gate is fail-closed:
 - `--no-check` is `2` (NOT RUN), never green.
 - `--no-oracle` is `2` when the item declares oracle cases or is T3.
 - `--allow-skip` waives `SKIP` checks, never the oracle.
-- A red oracle is `1` for every item, not only T3.
+- A red oracle is `1` for every item, not only T3; an oracle `error` is `3`.
 - Without `--worktree`, the packet resolves `$FACTORY_WORKTREES/<id>` and
   exits `3` if it is missing. It never falls back to the control worktree.
 - A branch other than `factory/<id>` is stamped `NOT THE ITEM WORKTREE` and
-  the gate is `2` (NOT RUN).
+  is never green. The final gate is `2` (NOT RUN) unless a check or oracle
+  failure already raised it to `1` or `3`.
 
 ### 4.8 Council
 
@@ -277,7 +282,7 @@ gh pr create --base main --head factory/legality-parity \
 | `list` | yes | yes | no | 0 / 3 |
 | `list --all` | yes | yes | no | 0 / 3 |
 | `show <id>` | yes | yes | no | 0 / 3 |
-| `new <id>` | yes | yes | branch, worktree, backlog (not the example) | 0 / 3 |
+| `new <id>` | yes | yes | branch, worktree, data link, backlog (not the example) | 0 / 3 |
 | `status` | no | no | no | 0 / 3 |
 | `check` | no | no | no | 0 / 1 / 2 / 3 |
 | `oracle` | yes | no | no | 0 / 1 / 2 / 3 |
@@ -314,16 +319,18 @@ git branch -d factory/legality-parity
 1. Unit tests       -> the code does what it says, branch by branch
 2. Local check      -> product and tooling tests + lint + types + links + data-guard
 3. Oracle           -> domain truth + parity between CLIs
-4. CI               -> all of the above on a clean clone
+4. CI               -> tests, lint, types, links and data-guard on a clean clone
+                       (the oracle is not wired yet)
 5. Human            -> design, domain, merge
 ```
 
 ### Why green CI is not enough
 
-`main` has 84 green tests and `legality-parity` is still open (defect P0-2 in
-`code-health.md`): `validate_deck` and `swu_analyze` return different answers. No isolated unit
-test sees that divergence unless you wrote the case. The oracle sees it because
-it runs both full paths and compares them with the domain expectation.
+`main` has 84 product tests (13 skip without `data/`) and `legality-parity` is
+still open (defect P0-2 in `code-health.md`): `validate_deck` and `swu_analyze`
+return different answers. No isolated unit test sees that divergence unless you
+wrote the case. The oracle sees it because it runs both full paths and compares
+them with the domain expectation.
 
 ## 6. Risk and human gates
 
@@ -334,7 +341,8 @@ it runs both full paths and compares them with the domain expectation.
 | domain sign-off | T3 | rules, legality, data |
 | human-led design | T4 | scope, architecture |
 
-`data_touch: true` adds the data guard and the live case to any tier.
+`data_touch: true` marks the item for the manual live case. The data guard runs
+in every `check`, not only for data-touching items.
 
 Humans approve the design and the merge. Agents implement, run checks and
 assemble evidence. **Agents never merge.** There is no separate autonomy scale
@@ -387,8 +395,11 @@ oracle is a snapshot of current behaviour, bugs included.
 
 ### Synthetic vs live
 
-- **PR gate:** synthetic catalogue and deck, offline, deterministic.
-- **Live job:** real catalogue, weekly/manual, advisory; catches drift.
+**Status:** the oracle is not in CI yet. It runs locally against `data/`. The
+synthetic PR gate below is the target, not the current pipeline.
+
+- **Target PR gate:** synthetic catalogue and deck, offline, deterministic.
+- **Target live job:** real catalogue, weekly/manual, advisory; catches drift.
 
 The `legality-parity` cases are structural (leader count, slot type, sideboard,
 `secondleader`), so they do not need real cards. A synthetic catalogue can
@@ -479,8 +490,10 @@ From the control worktree:
 ```bash
 python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
-python3 factory/factory.py check
-python3 factory/factory.py packet example-path-config \
+test -e factory/backlog.json || cp factory/backlog.example.json factory/backlog.json
+python3 factory/factory.py new example-path-config --base origin/main
+python3 factory/factory.py check --allow-skip   # no data/ in a core clone
+python3 factory/factory.py packet example-path-config --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
@@ -498,21 +511,23 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 
 ## 12. Spike status
 
-- The core is PR #10 (draft) on `spike/factory-core`; the SWU integration is on
-  `spike/swu-integration`.
+_Status as of 2026-12-01; branch names and counts drift._
+
+- The core is PR #10 (draft) on `spike/software-factory`; the SWU integration
+  is stacked in PR #12 on `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 88 tooling tests and an 8-check verification bundle.
+- The core has 101 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.
-- The SWU integration oracle is red for `legality-parity`; that is the expected
-  result.
+- The SWU integration oracle is 2/4 red (`leader-count-2`, `secondleader`);
+  that is the expected result.
 - The expected values are **proposals** (`frozen_by` awaiting human review).
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,193 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,311 lines; the council recommended about 100 LOC for the
   production version.
-- The next step is not a workflow: it is a **synthetic fixture** to make the
-  oracle PR-safe, then connect it to CI in advisory mode.
+- The next step is the **P0-2 pilot** (manual or shadow-run). After that, a
+  **synthetic fixture** makes the oracle PR-safe, then CI in advisory mode.

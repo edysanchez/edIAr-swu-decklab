@@ -49,11 +49,13 @@ python3 -m mypy factory/factory.py
 `skills/swu-review/infrastructure/`; the next two commands check the scripts
 and the factory. All run with `strict = true` from `pyproject.toml`.
 
-The factory also has its own local bundle, which mirrors these checks and adds
-the oracle when the project integration is present:
+The factory also has its own local bundle, which mirrors these checks. It does
+not run the oracle; use `factory.py oracle` separately when the project
+integration is present:
 
 ```bash
 python3 factory/factory.py check
+python3 factory/factory.py oracle   # integration only
 ```
 
 Run the live-data path manually only when you need it:
@@ -68,10 +70,10 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 At the time this pipeline was added:
 
 - **Tests:** 84 product tests, 13 Poggle skips without `data/`.
-- **Factory tests:** 88 tooling tests; they need no card data.
+- **Factory tests:** 101 tooling tests; they need no card data.
 - **Coverage:** about 53% with the synthetic suite; no threshold is enforced.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
-- **Ruff advisory:** 11 import-sorting findings and 26 complexity findings
+- **Ruff advisory:** 47 findings: 11 import-sorting and 36 complexity
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
   published in the workflow step summary and in a sticky PR comment.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and

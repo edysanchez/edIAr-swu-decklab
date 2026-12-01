@@ -9,12 +9,17 @@ skills/data
 /reports/
 *.pdf
 
+# Factory backlog lock, held while `new` mutates the queue.
+.factory-backlog.lock
+
 # Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 .coverage.*
 coverage.xml

@@ -36,4 +36,4 @@ jobs:
         run: python -m unittest discover -s factory/tests
 
       - name: Check that no card data is tracked
-        run: test -z "$(git ls-files data)"
+        run: test -z "$(git ls-files data skills/data)"

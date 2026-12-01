@@ -12,17 +12,20 @@ in the source worktree; item worktrees are clean checkouts for product changes.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import fcntl
 import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Iterator, NoReturn, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 FACTORY_DIR = ROOT / "factory"
@@ -31,8 +34,14 @@ EXIT_PASS = 0
 EXIT_FAIL = 1
 EXIT_NOT_RUN = 2
 EXIT_ERROR = 3
+GATE_LABELS = {
+    EXIT_PASS: "PASS",
+    EXIT_FAIL: "FAIL",
+    EXIT_NOT_RUN: "NOT RUN",
+    EXIT_ERROR: "ERROR",
+}
 DEFAULT_WORKTREES = Path(
-    os.environ.get("FACTORY_WORKTREES", "/tmp/opencode/factory-worktrees")
+    os.environ.get("FACTORY_WORKTREES") or "/tmp/opencode/factory-worktrees"
 )
 RISKS = ("T0", "T1", "T2", "T3", "T4")
 STATUSES = ("ready", "doing", "review", "done")
@@ -169,6 +178,7 @@ def load_backlog() -> dict[str, Any]:
 def save_backlog(data: dict[str, Any]) -> None:
     path = backlog_path()
     target = path.resolve() if path.is_symlink() else path
+    tmp: Path | None = None
     try:
         mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
         with tempfile.NamedTemporaryFile(
@@ -184,7 +194,22 @@ def save_backlog(data: dict[str, Any]) -> None:
             tmp = Path(handle.name)
         os.chmod(tmp, mode)
         os.replace(tmp, target)
+        tmp = None
+        try:
+            dir_fd = os.open(target.parent, os.O_RDONLY)
+        except OSError:
+            dir_fd = -1
+        if dir_fd >= 0:
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
     except OSError as exc:
+        if tmp is not None and tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         raise FactoryError(f"{path}: cannot save backlog: {exc}") from exc
 
 
@@ -201,7 +226,11 @@ def find_item(data: dict[str, Any], item_id: str) -> dict[str, Any]:
 
 
 def wip_items(data: dict[str, Any]) -> list[dict[str, Any]]:
-    return [item for item in data["items"] if item.get("status") == "doing"]
+    return [
+        item
+        for item in data["items"]
+        if item.get("status") in {"doing", "review"}
+    ]
 
 
 def process_label(item: dict[str, Any]) -> str:
@@ -299,13 +328,24 @@ def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 300) -> subprocess.Comp
     return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
 
 
-def git_output(args: list[str], cwd: Path) -> str | None:
+def git_output(
+    args: list[str], cwd: Path, *, strip: bool = True
+) -> str | None:
     proc = run(["git", *args], cwd=cwd)
-    return proc.stdout.strip() if proc.returncode == 0 else None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() if strip else proc.stdout.rstrip("\n")
+
+
+def required_git_output(args: list[str], cwd: Path, what: str) -> str:
+    value = git_output(args, cwd)
+    if value is None:
+        raise FactoryError(f"cannot read {what} in {cwd}")
+    return value
 
 
 def resolve_worktree(value: str | None) -> Path:
-    return Path(value).resolve() if value else ROOT
+    return Path(value).expanduser().resolve() if value else ROOT
 
 
 def packet_worktree(item: dict[str, Any], value: str | None) -> Path:
@@ -383,7 +423,9 @@ def run_check(
         return {"name": name, "status": "FAIL", "detail": "timeout", "output": ""}
     output = (proc.stdout + "\n" + proc.stderr).strip()
     detail = f"exit {proc.returncode}"
-    skipped = re.search(r"skipped=(\d+)", output)
+    skipped = re.search(r"skipped=(\d+)", output) or re.search(
+        r"(\d+) skipped", output
+    )
     skipped_count = int(skipped.group(1)) if skipped else 0
     if skipped_count:
         detail += f", {skipped_count} skipped"
@@ -402,7 +444,7 @@ def run_check(
 
 
 def check_data_guard(cwd: Path) -> dict[str, Any]:
-    proc = run(["git", "ls-files", "data"], cwd=cwd)
+    proc = run(["git", "ls-files", "data", "skills/data"], cwd=cwd)
     if proc.returncode != 0:
         return {
             "name": "data-guard",
@@ -429,6 +471,14 @@ def markdown_targets(text: str) -> list[str]:
     text = FENCE_RE.sub("", text)
     text = INLINE_CODE_RE.sub("", text)
     return LINK_RE.findall(text) + REFERENCE_RE.findall(text)
+
+
+def fenced_block(text: str) -> list[str]:
+    """Return a Markdown text fence that cannot be closed by the content."""
+    fence = "```"
+    while fence in text:
+        fence += "`"
+    return [f"{fence}text", text, fence]
 
 
 def check_links(cwd: Path) -> dict[str, Any]:
@@ -553,7 +603,11 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
 def gate_result(
     checks: list[dict[str, Any]], allow_skip: bool = False
 ) -> tuple[int, str]:
+    if not checks:
+        return EXIT_NOT_RUN, "NOT RUN"
     statuses = [str(check.get("status", "")) for check in checks]
+    if any(status not in {"PASS", "FAIL", "SKIP"} for status in statuses):
+        return EXIT_ERROR, "ERROR"
     if "FAIL" in statuses:
         return EXIT_FAIL, "FAIL"
     if "SKIP" in statuses:
@@ -663,21 +717,35 @@ def ensure_backlog_writable() -> None:
         raise FactoryError(f"backlog is not writable: {path}")
 
 
+@contextlib.contextmanager
+def backlog_lock() -> Iterator[None]:
+    path = backlog_path()
+    lock_path = path.parent / ".factory-backlog.lock"
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def rollback_new(
     worktree: Path,
     branch: str,
     original: dict[str, Any],
     data_link_created: bool,
+    worktree_created: bool,
+    branch_created: bool,
 ) -> list[str]:
     errors: list[str] = []
-    if worktree.exists():
+    if worktree_created and worktree.exists():
         proc = run(["git", "worktree", "remove", "--force", str(worktree)], cwd=ROOT)
         if proc.returncode != 0 and worktree.exists():
             shutil.rmtree(worktree, ignore_errors=True)
         if worktree.exists():
             errors.append(f"cannot remove worktree {worktree}")
     try:
-        if branch_exists(branch):
+        if branch_created and branch_exists(branch):
             proc = run(["git", "branch", "-D", branch], cwd=ROOT)
             if proc.returncode != 0:
                 errors.append(f"cannot delete branch {branch}")
@@ -700,6 +768,12 @@ def rollback_new(
 def cmd_new(args: argparse.Namespace) -> int:
     ensure_control()
     ensure_mutable_backlog()
+    ensure_backlog_writable()
+    with backlog_lock():
+        return _cmd_new_locked(args)
+
+
+def _cmd_new_locked(args: argparse.Namespace) -> int:
     data = load_backlog()
     item = find_item(data, args.item)
     if item.get("status") != "ready":
@@ -707,7 +781,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     wip = wip_items(data)
     if len(wip) >= data.get("wip_limit", 1) and not args.force:
         raise FactoryError(
-            f"WIP limit reached: {wip[0]['id']} is already 'doing'. "
+            f"WIP limit reached: {wip[0]['id']} is {wip[0].get('status')!r}. "
             "Finish it or pass --force."
         )
 
@@ -724,10 +798,11 @@ def cmd_new(args: argparse.Namespace) -> int:
         raise FactoryError(f"worktree already exists: {worktree}")
     if branch_exists(branch):
         raise FactoryError(f"branch already exists: {branch}")
-    ensure_backlog_writable()
 
     original = copy.deepcopy(data)
     data_link_created = False
+    worktree_created = False
+    branch_created = False
     try:
         proc = run(
             ["git", "worktree", "add", "-b", branch, str(worktree), base_sha],
@@ -735,6 +810,8 @@ def cmd_new(args: argparse.Namespace) -> int:
         )
         if proc.returncode != 0:
             raise FactoryError(proc.stderr.strip() or "git worktree add failed")
+        worktree_created = True
+        branch_created = True
 
         data_source = ROOT / "data"
         data_link = worktree / "data"
@@ -746,7 +823,14 @@ def cmd_new(args: argparse.Namespace) -> int:
         item["status"] = "doing"
         save_backlog(data)
     except Exception as exc:  # noqa: BLE001 - rollback, then re-raise clearly
-        errors = rollback_new(worktree, branch, original, data_link_created)
+        errors = rollback_new(
+            worktree,
+            branch,
+            original,
+            data_link_created,
+            worktree_created,
+            branch_created,
+        )
         message = f"new failed: {exc}"
         if errors:
             message += "\nrollback errors:\n" + "\n".join(f"- {error}" for error in errors)
@@ -761,11 +845,14 @@ def cmd_new(args: argparse.Namespace) -> int:
     print(f"Branch:   {branch}")
     print(f"Base:     {base}")
     print()
+    python = shlex.quote(sys.executable)
+    script = shlex.quote(str(ROOT / "factory" / "factory.py"))
+    target = shlex.quote(str(worktree))
     print("Next:")
-    print(f"  cd {worktree}")
-    print(f"  {sys.executable} {ROOT / 'factory' / 'factory.py'} check --worktree {worktree}")
-    print(f"  {sys.executable} {ROOT / 'factory' / 'factory.py'} oracle --worktree {worktree}")
-    print(f"  {sys.executable} {ROOT / 'factory' / 'factory.py'} packet {item['id']} --worktree {worktree}")
+    print(f"  cd {target}")
+    print(f"  {python} {script} check --worktree {target}")
+    print(f"  {python} {script} oracle --worktree {target}")
+    print(f"  {python} {script} packet {item['id']} --worktree {target}")
     return 0
 
 
@@ -776,7 +863,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     head = git_output(["rev-parse", "--short", "HEAD"], cwd) or "unknown"
     behind_raw = git_output(["rev-list", "--count", "HEAD..origin/main"], cwd)
     behind: int | None = int(behind_raw) if behind_raw and behind_raw.isdigit() else None
-    dirty = git_output(["status", "--short"], cwd)
+    dirty = git_output(["status", "--short"], cwd, strip=False)
     if dirty is None:
         raise FactoryError(f"git status failed in {cwd}")
     data = (cwd / "data").exists()
@@ -884,7 +971,7 @@ def cmd_oracle(args: argparse.Namespace) -> int:
     ensure_control()
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
-    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
+    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES)).expanduser()
     runner = FACTORY_DIR / "oracle.py"
     if not runner.exists() or not cases.exists():
         return oracle_unavailable(
@@ -916,8 +1003,21 @@ def cmd_oracle(args: argparse.Namespace) -> int:
                 )
             )
             return EXIT_ERROR
+        code = oracle_exit_code(payload)
+        if proc.returncode != 0 and code == EXIT_PASS:
+            print(
+                json.dumps(
+                    {
+                        "status": "error",
+                        "reason": (
+                            f"oracle exited {proc.returncode} but reported pass"
+                        ),
+                    }
+                )
+            )
+            return EXIT_ERROR
         print(json.dumps(payload, indent=2))
-        return oracle_exit_code(payload)
+        return code
     if proc.stdout:
         print(proc.stdout, end="")
     if proc.stderr:
@@ -936,7 +1036,7 @@ def oracle_status(
             "detail": "no oracle cases declared for this item",
         }
     runner = FACTORY_DIR / "oracle.py"
-    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
+    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES)).expanduser()
     if not runner.exists() or not cases.exists():
         return {"status": "not installed", "detail": "no oracle integration"}
     proc = run(
@@ -958,7 +1058,13 @@ def oracle_status(
         if proc.stderr.strip():
             detail += f": {proc.stderr.strip()[:200]}"
         return {"status": "error", "detail": detail}
-    return oracle_summary(payload)
+    summary = oracle_summary(payload)
+    if proc.returncode != 0 and summary["status"] == "pass":
+        return {
+            "status": "error",
+            "detail": f"oracle exited {proc.returncode} but reported pass",
+        }
+    return summary
 
 
 def cmd_packet(args: argparse.Namespace) -> int:
@@ -1008,22 +1114,37 @@ def cmd_packet(args: argparse.Namespace) -> int:
 
     base_ref = args.base
     base_sha = resolve_base(base_ref, cwd)
-    head = git_output(["rev-parse", "HEAD"], cwd) or "unknown"
-    merge_base = git_output(["merge-base", base_ref, "HEAD"], cwd) or "unknown"
-    commits = git_output(["log", "--oneline", f"{base_ref}..HEAD"], cwd) or "(no commits)"
+    head = required_git_output(["rev-parse", "HEAD"], cwd, "HEAD")
+    merge_base = required_git_output(
+        ["merge-base", base_ref, "HEAD"], cwd, "merge base"
+    )
+    commits = (
+        required_git_output(
+            ["log", "--oneline", f"{base_ref}..HEAD"], cwd, "commits"
+        )
+        or "(no commits)"
+    )
     committed = (
-        git_output(["diff", "--stat", f"{base_ref}...HEAD"], cwd)
+        required_git_output(
+            ["diff", "--stat", f"{base_ref}...HEAD"], cwd, "committed diff"
+        )
         or "(no committed diff)"
     )
-    status = git_output(["status", "--short"], cwd)
-    uncommitted = git_output(["diff", "--stat", "HEAD"], cwd) or "(no uncommitted diff)"
+    status = git_output(["status", "--short"], cwd, strip=False)
     if status is None:
         raise FactoryError(f"git status failed in {cwd}")
+    uncommitted = (
+        required_git_output(
+            ["diff", "--stat", "HEAD"], cwd, "uncommitted diff"
+        )
+        or "(no uncommitted diff)"
+    )
 
     lines = [
         f"# Review packet — {item['id']}",
         "",
         f"- Backlog: `{backlog_path()}`",
+        f"- Worktree: `{cwd}`",
         f"- Branch: `{branch}`"
         + (" — NOT THE ITEM WORKTREE" if foreign_worktree else ""),
         f"- Expected branch: `{expected_branch}`",
@@ -1039,7 +1160,8 @@ def cmd_packet(args: argparse.Namespace) -> int:
     if foreign_worktree:
         lines += [
             f"WARNING: NOT THE ITEM WORKTREE — expected branch `{expected_branch}`. "
-            "The gate is NOT RUN.",
+            f"The packet is not valid item evidence; final gate: "
+            f"{GATE_LABELS.get(gate_code, 'ERROR')} ({gate_code}).",
             "",
         ]
     if checks:
@@ -1052,9 +1174,7 @@ def cmd_packet(args: argparse.Namespace) -> int:
                 "",
                 f"<details><summary>{check['name']} output</summary>",
                 "",
-                "```text",
-                check["output"][-4000:] or "(no output)",
-                "```",
+                *fenced_block(check["output"][-4000:] or "(no output)"),
                 "",
                 "</details>",
             ]
@@ -1067,27 +1187,19 @@ def cmd_packet(args: argparse.Namespace) -> int:
         "",
         "## Commits",
         "",
-        "```text",
-        commits,
-        "```",
+        *fenced_block(commits),
         "",
         "## Committed diff",
         "",
-        "```text",
-        committed,
-        "```",
+        *fenced_block(committed),
         "",
         "## Working tree",
         "",
-        "```text",
-        status or "(clean)",
-        "```",
+        *fenced_block(status or "(clean)"),
         "",
         "### Uncommitted diff",
         "",
-        "```text",
-        uncommitted,
-        "```",
+        *fenced_block(uncommitted),
         "",
         "## Human gates",
         "",
@@ -1114,8 +1226,14 @@ def cmd_packet(args: argparse.Namespace) -> int:
     return gate_code
 
 
+class FactoryArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_ERROR, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Tiny software-factory CLI (spike)")
+    parser = FactoryArgumentParser(description="Tiny software-factory CLI (spike)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     list_cmd = sub.add_parser("list", help="list the tracked backlog")

@@ -54,7 +54,8 @@ python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
 test -e factory/backlog.json || cp factory/backlog.example.json factory/backlog.json
 python3 factory/factory.py new example-path-config --base origin/main
-python3 factory/factory.py check --allow-skip          # no data/ in a core clone
+python3 factory/factory.py check --allow-skip \
+  --worktree /tmp/opencode/factory-worktrees/example-path-config
 python3 factory/factory.py packet example-path-config --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
 # The oracle requires the project integration:
@@ -84,6 +85,9 @@ That command:
 `new` preflights the branch, worktree, base and backlog. If any step fails, it
 rolls back the worktree, branch, data link and queue status.
 
+`new` holds `.factory-backlog.lock` next to the resolved backlog. A second
+`new` waits for it; do not call `new` recursively from a hook.
+
 The item worktree is a clean checkout; the factory control plane stays in the
 control worktree. Queue commands (`list`, `show`, `new`, `packet`, `oracle`)
 refuse to run from an item worktree. Run checks against an item worktree with
@@ -100,8 +104,9 @@ python3 factory/factory.py status --worktree /tmp/opencode/factory-worktrees/exa
 Without `--worktree`, `packet` looks in `$FACTORY_WORKTREES/<id>` (default
 `/tmp/opencode/factory-worktrees/<id>`) and exits `3` if that worktree is
 missing. It never falls back to the control worktree. If the branch is not
-`factory/<id>`, the packet is stamped `NOT THE ITEM WORKTREE` and the gate is
-`2` (NOT RUN).
+`factory/<id>`, the packet is stamped `NOT THE ITEM WORKTREE` and is never
+green: the gate is `2` (NOT RUN) unless a check or oracle failure already
+raised it to `1` or `3`.
 
 ## Control worktree
 
@@ -211,7 +216,9 @@ run may return `{"status": "skip", "reason": "..."}` instead. The core maps
 JSON is `3` (ERROR).
 
 An empty `results` list is `2` (NOT RUN), not a green oracle. An unknown result
-status, or a result that is not an object, is `3` (ERROR).
+status, or a result that is not an object, is `3` (ERROR). A runner that exits
+nonzero while reporting all `PASS` is also `3` (ERROR); a red oracle is `1` for
+every item.
 
 The SWU integration's first run is expected to be **red**: `leader-count-2` and
 `secondleader` currently fail. That is not a core bug; it is the product gap the
@@ -264,8 +271,8 @@ product does not move in two weeks or if the overhead exceeds the time saved.
 ## Cleanup
 
 ```bash
-git worktree remove /tmp/opencode/factory-worktrees/example-1
-git branch -D factory/example-1
+git worktree remove /tmp/opencode/factory-worktrees/example-path-config
+git branch -D factory/example-path-config
 ```
 
 If you ran `new`, restore the resolved backlog status (`git checkout --

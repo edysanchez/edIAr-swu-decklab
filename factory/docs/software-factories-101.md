@@ -204,7 +204,8 @@ python3 <control>/factory/factory.py oracle --worktree /tmp/opencode/factory-wor
 A test command that exits `0` with skipped tests is `SKIP`, so the gate is `2`.
 Install `data/` or pass `--allow-skip` explicitly.
 
-- `check` = mechanical gates: tests, data-guard, ruff, mypy, links.
+- `check` = mechanical gates: product tests, tooling tests, data-guard, ruff,
+  mypy, links.
 - `oracle` = domain gates: both CLIs against the expected values.
 - **For items with oracle cases (T3 always), both must be green.** A green
   `check` with a red `oracle` blocks. Items without oracle cases only need
@@ -513,11 +514,12 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 
 _Status as of 2026-12-01; branch names and counts drift._
 
-- The core is PR #10 (draft) on `spike/software-factory`; the SWU integration
-  is stacked in PR #12 on `spike/swu-integration`.
+- The core is PR #10 (draft) on `spike/software-factory` (mirrored as
+  `spike/factory-core`); the SWU integration is stacked in PR #12 on
+  `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 105 tooling tests and an 8-check verification bundle.
+- The core has 114 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.
@@ -527,7 +529,7 @@ _Status as of 2026-12-01; branch names and counts drift._
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,311 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,341 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is the **P0-2 pilot** (manual or shadow-run). After that, a
   **synthetic fixture** makes the oracle PR-safe, then CI in advisory mode.

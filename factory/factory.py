@@ -94,6 +94,11 @@ def backlog_path() -> Path:
     return FACTORY_DIR / "backlog.example.json"
 
 
+def backlog_target() -> Path:
+    """Resolve the queue target once, so aliases share one lock and one file."""
+    return backlog_path().resolve()
+
+
 def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
     if not isinstance(data, dict):
         raise FactoryError(f"{name}: top-level object required")
@@ -177,7 +182,7 @@ def load_backlog() -> dict[str, Any]:
 
 def save_backlog(data: dict[str, Any]) -> None:
     path = backlog_path()
-    target = path.resolve() if path.is_symlink() else path
+    target = backlog_target()
     tmp: Path | None = None
     try:
         mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
@@ -188,10 +193,10 @@ def save_backlog(data: dict[str, Any]) -> None:
             delete=False,
             encoding="utf-8",
         ) as handle:
+            tmp = Path(handle.name)
             handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-            tmp = Path(handle.name)
         os.chmod(tmp, mode)
         os.replace(tmp, target)
         tmp = None
@@ -201,7 +206,10 @@ def save_backlog(data: dict[str, Any]) -> None:
             dir_fd = -1
         if dir_fd >= 0:
             try:
-                os.fsync(dir_fd)
+                try:
+                    os.fsync(dir_fd)
+                except OSError:
+                    pass
             finally:
                 os.close(dir_fd)
     except OSError as exc:
@@ -624,19 +632,21 @@ def strictest_gate(*codes: int) -> int:
     return max(codes, key=lambda code: _GATE_SEVERITY.get(code, 3))
 
 
-def gate_counts(checks: list[dict[str, Any]]) -> tuple[int, int, int]:
+def gate_counts(checks: list[dict[str, Any]]) -> tuple[int, int, int, int]:
     statuses = [str(check.get("status", "")) for check in checks]
-    return (
-        statuses.count("PASS"),
-        statuses.count("FAIL"),
-        statuses.count("SKIP"),
-    )
+    passed = statuses.count("PASS")
+    failed = statuses.count("FAIL")
+    skipped = statuses.count("SKIP")
+    return (passed, failed, skipped, len(statuses) - passed - failed - skipped)
 
 
 def gate_summary(checks: list[dict[str, Any]], allow_skip: bool = False) -> str:
     code, label = gate_result(checks, allow_skip)
-    passed, failed, skipped = gate_counts(checks)
-    return f"{passed} PASS, {failed} FAIL, {skipped} SKIP — {label} (exit {code})"
+    passed, failed, skipped, errors = gate_counts(checks)
+    return (
+        f"{passed} PASS, {failed} FAIL, {skipped} SKIP, {errors} ERROR — "
+        f"{label} (exit {code})"
+    )
 
 
 def print_checks(checks: list[dict[str, Any]], show_output: bool = False) -> None:
@@ -702,7 +712,7 @@ def resolve_base(base: str, cwd: Path = ROOT) -> str:
 
 def ensure_mutable_backlog() -> None:
     example = (FACTORY_DIR / "backlog.example.json").resolve()
-    if backlog_path().resolve() == example:
+    if backlog_target() == example:
         raise FactoryError(
             "factory/backlog.example.json is a template; "
             "copy it to factory/backlog.json or set FACTORY_BACKLOG"
@@ -710,7 +720,7 @@ def ensure_mutable_backlog() -> None:
 
 
 def ensure_backlog_writable() -> None:
-    path = backlog_path()
+    path = backlog_target()
     if not path.parent.exists() or not os.access(path.parent, os.W_OK):
         raise FactoryError(f"backlog directory is not writable: {path.parent}")
     if path.exists() and not os.access(path, os.W_OK):
@@ -719,10 +729,13 @@ def ensure_backlog_writable() -> None:
 
 @contextlib.contextmanager
 def backlog_lock() -> Iterator[None]:
-    path = backlog_path()
-    lock_path = path.parent / ".factory-backlog.lock"
+    lock_path = backlog_target().parent / ".factory-backlog.lock"
     with lock_path.open("a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("waiting for backlog lock...", file=sys.stderr)
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             yield
         finally:
@@ -767,9 +780,10 @@ def rollback_new(
 
 def cmd_new(args: argparse.Namespace) -> int:
     ensure_control()
-    ensure_mutable_backlog()
     ensure_backlog_writable()
     with backlog_lock():
+        ensure_mutable_backlog()
+        ensure_backlog_writable()
         return _cmd_new_locked(args)
 
 
@@ -836,7 +850,8 @@ def _cmd_new_locked(args: argparse.Namespace) -> int:
             message += "\nrollback errors:\n" + "\n".join(f"- {error}" for error in errors)
             message += (
                 "\nrecovery: git worktree remove --force "
-                f"{worktree}; git branch -D {branch}"
+                f"{shlex.quote(str(worktree))}; "
+                f"git branch -D {shlex.quote(branch)}"
             )
         raise FactoryError(message) from exc
 
@@ -848,11 +863,16 @@ def _cmd_new_locked(args: argparse.Namespace) -> int:
     python = shlex.quote(sys.executable)
     script = shlex.quote(str(ROOT / "factory" / "factory.py"))
     target = shlex.quote(str(worktree))
+    base = shlex.quote(args.base)
     print("Next:")
     print(f"  cd {target}")
     print(f"  {python} {script} check --worktree {target}")
     print(f"  {python} {script} oracle --worktree {target}")
-    print(f"  {python} {script} packet {item['id']} --worktree {target}")
+    print(
+        f"  {python} {script} packet {item['id']} "
+        f"--base {base} --worktree {target}"
+    )
+    print("  # add --allow-skip to check/packet when data/ is missing")
     return 0
 
 
@@ -895,7 +915,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     require_worktree(cwd)
     checks = collect_checks(cwd)
     code, label = gate_result(checks, allow_skip=args.allow_skip)
-    passed, failed, skipped = gate_counts(checks)
+    passed, failed, skipped, errors = gate_counts(checks)
     if args.json:
         print(
             json.dumps(
@@ -907,6 +927,7 @@ def cmd_check(args: argparse.Namespace) -> int:
                         "passed": passed,
                         "failed": failed,
                         "skipped": skipped,
+                        "errors": errors,
                     },
                 },
                 indent=2,
@@ -917,6 +938,11 @@ def cmd_check(args: argparse.Namespace) -> int:
         print()
         print(f"Summary: {gate_summary(checks, allow_skip=args.allow_skip)}")
     return code
+
+
+def oracle_cases_path() -> Path:
+    env = os.environ.get("FACTORY_ORACLE_CASES")
+    return Path(env).expanduser() if env else ORACLE_CASES
 
 
 def oracle_unavailable(message: str, as_json: bool) -> int:
@@ -971,7 +997,7 @@ def cmd_oracle(args: argparse.Namespace) -> int:
     ensure_control()
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
-    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES)).expanduser()
+    cases = oracle_cases_path()
     runner = FACTORY_DIR / "oracle.py"
     if not runner.exists() or not cases.exists():
         return oracle_unavailable(
@@ -1022,6 +1048,8 @@ def cmd_oracle(args: argparse.Namespace) -> int:
         print(proc.stdout, end="")
     if proc.stderr:
         print(proc.stderr, end="", file=sys.stderr)
+    if proc.returncode not in {EXIT_PASS, EXIT_FAIL, EXIT_NOT_RUN, EXIT_ERROR}:
+        return EXIT_ERROR
     return proc.returncode
 
 
@@ -1036,7 +1064,7 @@ def oracle_status(
             "detail": "no oracle cases declared for this item",
         }
     runner = FACTORY_DIR / "oracle.py"
-    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES)).expanduser()
+    cases = oracle_cases_path()
     if not runner.exists() or not cases.exists():
         return {"status": "not installed", "detail": "no oracle integration"}
     proc = run(
@@ -1105,11 +1133,12 @@ def cmd_packet(args: argparse.Namespace) -> int:
         gate_code = strictest_gate(gate_code, EXIT_NOT_RUN)
 
     if not args.no_check:
-        passed, failed, skipped = gate_counts(checks)
+        passed, failed, skipped, errors = gate_counts(checks)
         check_label = gate_result(checks, allow_skip=args.allow_skip)[1]
         gate_line = (
-            f"Gate: {passed} PASS, {failed} FAIL, {skipped} SKIP — "
-            f"checks {check_label}; oracle {oracle['status']} (exit {gate_code})"
+            f"Gate: {passed} PASS, {failed} FAIL, {skipped} SKIP, "
+            f"{errors} ERROR — checks {check_label}; "
+            f"oracle {oracle['status']} (exit {gate_code})"
         )
 
     base_ref = args.base
@@ -1183,7 +1212,8 @@ def cmd_packet(args: argparse.Namespace) -> int:
     lines += [
         "",
         gate_line,
-        f"Oracle: {oracle['status']} — {oracle['detail']}",
+        "Oracle: "
+        f"{oracle['status']} — {' '.join(oracle['detail'].splitlines())}",
         "",
         "## Commits",
         "",

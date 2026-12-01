@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -97,6 +98,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual(
             factory.gate_result([make_check("tests", "ERROR")]),
             (3, "ERROR"),
+        )
+
+    def test_counts_include_unknown_as_error(self) -> None:
+        self.assertEqual(
+            factory.gate_counts(
+                [make_check("tests", "PASS"), make_check("other", "ERROR")]
+            ),
+            (1, 0, 0, 1),
         )
 
 
@@ -526,6 +535,24 @@ class PacketGateTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_FAIL)
         self.assertIn("final gate: FAIL (1)", text)
 
+    def test_foreign_worktree_warning_reports_not_run(self) -> None:
+        item = make_item("plain", risk="T1")
+        code, text = self.packet(
+            item,
+            checks=[make_check("tests", "PASS")],
+        )
+        self.assertEqual(code, factory.EXIT_NOT_RUN)
+        self.assertIn("final gate: NOT RUN (2)", text)
+
+    def test_foreign_worktree_warning_reports_error(self) -> None:
+        item = make_item("plain", risk="T1")
+        code, text = self.packet(
+            item,
+            checks=[make_check("tests", "ERROR")],
+        )
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("final gate: ERROR (3)", text)
+
 
 class PacketWorktreeTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -774,6 +801,16 @@ class OracleContractTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_NOT_RUN)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["status"], "not installed")
+
+    def test_empty_cases_env_uses_the_default(self) -> None:
+        with mock.patch.dict(os.environ, {"FACTORY_ORACLE_CASES": ""}):
+            self.assertEqual(factory.oracle_cases_path(), factory.ORACLE_CASES)
+
+    def test_oracle_command_maps_unknown_exit_to_error(self) -> None:
+        self.write_runner("CASE STATUS", exit_code=7)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = factory.main(["oracle"])
+        self.assertEqual(code, factory.EXIT_ERROR)
 
     def test_oracle_status_rejects_pass_with_nonzero_exit(self) -> None:
         self.write_runner(json.dumps({"results": [{"status": "PASS"}]}), exit_code=9)
@@ -1024,16 +1061,86 @@ class NewTransactionTests(unittest.TestCase):
 
     def test_rollback_does_not_delete_resources_it_did_not_create(self) -> None:
         factory.run(["git", "branch", self.branch], cwd=factory.ROOT)
+        original = json.loads(self.backlog.read_text(encoding="utf-8"))
         errors = factory.rollback_new(
             self.worktree,
             self.branch,
-            self.item(),
+            original,
             False,
             False,
             False,
         )
         self.assertEqual(errors, [])
         self.assertTrue(factory.branch_exists(self.branch))
+
+    def test_rollback_preserves_a_preexisting_worktree(self) -> None:
+        factory.run(["git", "branch", self.branch], cwd=factory.ROOT)
+        proc = factory.run(
+            ["git", "worktree", "add", str(self.worktree), self.branch],
+            cwd=factory.ROOT,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        original = json.loads(self.backlog.read_text(encoding="utf-8"))
+        errors = factory.rollback_new(
+            self.worktree,
+            self.branch,
+            original,
+            False,
+            False,
+            False,
+        )
+        self.assertEqual(errors, [])
+        self.assertTrue(self.worktree.exists())
+        self.assertTrue(factory.branch_exists(self.branch))
+
+    def test_save_failure_cleans_the_temp_file(self) -> None:
+        original = json.loads(self.backlog.read_text(encoding="utf-8"))
+        with mock.patch.object(
+            factory.os, "fsync", side_effect=OSError("boom")
+        ):
+            with self.assertRaises(factory.FactoryError):
+                factory.save_backlog(original)
+        self.assertEqual(list(self.tmp.glob(".backlog.json.*")), [])
+
+
+class BacklogLockTests(unittest.TestCase):
+    def test_symlink_and_target_share_the_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "backlog.json"
+            target.write_text(
+                json.dumps(make_backlog(make_item("item"))), encoding="utf-8"
+            )
+            alias = Path(tmp) / "alias.json"
+            alias.symlink_to(target)
+            with mock.patch.dict(
+                os.environ, {"FACTORY_BACKLOG": str(alias)}
+            ):
+                self.assertEqual(factory.backlog_target(), target.resolve())
+                with factory.backlog_lock():
+                    script = (
+                        "import fcntl, sys\n"
+                        "with open(sys.argv[1], 'a+') as handle:\n"
+                        "    try:\n"
+                        "        fcntl.flock(\n"
+                        "            handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB\n"
+                        "        )\n"
+                        "    except BlockingIOError:\n"
+                        "        print('blocked')\n"
+                        "    else:\n"
+                        "        print('acquired')\n"
+                    )
+                    proc = subprocess.run(
+                        [
+                            sys.executable,
+                            "-c",
+                            script,
+                            str(target.parent / ".factory-backlog.lock"),
+                        ],
+                        capture_output=True,
+                        text=True,
+                    )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "blocked")
 
 
 class DataLinkTests(unittest.TestCase):
@@ -1287,6 +1394,12 @@ class ErrorExitTests(unittest.TestCase):
             factory.main(["nope"])
         self.assertEqual(ctx.exception.code, factory.EXIT_ERROR)
         self.assertIn("error:", err.getvalue())
+
+    def test_help_exits_zero(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                factory.main(["--help"])
+        self.assertEqual(ctx.exception.code, factory.EXIT_PASS)
 
     def test_new_refuses_the_shipped_example(self) -> None:
         before = EXAMPLE_BACKLOG.read_bytes()

@@ -12,10 +12,12 @@ in the source worktree; item worktrees are clean checkouts for product changes.
 from __future__ import annotations
 
 import argparse
+import copy
 import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -183,7 +185,7 @@ def save_backlog(data: dict[str, Any]) -> None:
         os.chmod(tmp, mode)
         os.replace(tmp, target)
     except OSError as exc:
-        raise SystemExit(f"{path}: cannot save backlog: {exc}") from exc
+        raise FactoryError(f"{path}: cannot save backlog: {exc}") from exc
 
 
 def find_item(data: dict[str, Any], item_id: str) -> dict[str, Any]:
@@ -596,15 +598,73 @@ def ignore_data_link(worktree: Path) -> None:
             handle.write("/data\n")
 
 
+def branch_exists(branch: str) -> bool:
+    proc = run(["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=ROOT)
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 1:
+        return False
+    raise FactoryError(proc.stderr.strip() or f"cannot check branch {branch}")
+
+
+def resolve_base(base: str) -> str:
+    proc = run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], cwd=ROOT)
+    if proc.returncode != 0:
+        raise FactoryError(proc.stderr.strip() or f"unknown base: {base}")
+    return proc.stdout.strip()
+
+
+def ensure_backlog_writable() -> None:
+    path = backlog_path()
+    if not path.parent.exists() or not os.access(path.parent, os.W_OK):
+        raise FactoryError(f"backlog directory is not writable: {path.parent}")
+    if path.exists() and not os.access(path, os.W_OK):
+        raise FactoryError(f"backlog is not writable: {path}")
+
+
+def rollback_new(
+    worktree: Path,
+    branch: str,
+    original: dict[str, Any],
+    data_link_created: bool,
+) -> list[str]:
+    errors: list[str] = []
+    if worktree.exists():
+        proc = run(["git", "worktree", "remove", "--force", str(worktree)], cwd=ROOT)
+        if proc.returncode != 0 and worktree.exists():
+            shutil.rmtree(worktree, ignore_errors=True)
+        if worktree.exists():
+            errors.append(f"cannot remove worktree {worktree}")
+    try:
+        if branch_exists(branch):
+            proc = run(["git", "branch", "-D", branch], cwd=ROOT)
+            if proc.returncode != 0:
+                errors.append(f"cannot delete branch {branch}")
+    except FactoryError as exc:
+        errors.append(str(exc))
+    if data_link_created:
+        link = worktree / "data"
+        if link.is_symlink():
+            try:
+                link.unlink()
+            except OSError as exc:
+                errors.append(f"cannot remove data link: {exc}")
+    try:
+        save_backlog(original)
+    except Exception as exc:  # noqa: BLE001 - rollback reports, never hides
+        errors.append(f"cannot restore backlog: {exc}")
+    return errors
+
+
 def cmd_new(args: argparse.Namespace) -> int:
     ensure_control()
     data = load_backlog()
     item = find_item(data, args.item)
     if item.get("status") != "ready":
-        raise SystemExit(f"{item['id']} is {item.get('status')!r}, not 'ready'")
+        raise FactoryError(f"{item['id']} is {item.get('status')!r}, not 'ready'")
     wip = wip_items(data)
     if len(wip) >= data.get("wip_limit", 1) and not args.force:
-        raise SystemExit(
+        raise FactoryError(
             f"WIP limit reached: {wip[0]['id']} is already 'doing'. "
             "Finish it or pass --force."
         )
@@ -613,25 +673,46 @@ def cmd_new(args: argparse.Namespace) -> int:
     if args.fetch:
         proc = run(["git", "fetch", "origin"], cwd=ROOT)
         if proc.returncode != 0:
-            raise SystemExit(proc.stderr.strip() or "git fetch failed")
+            raise FactoryError(proc.stderr.strip() or "git fetch failed")
 
+    base_sha = resolve_base(base)
     branch = f"factory/{item['id'].lower()}"
     worktree = Path(args.worktree_dir).expanduser().resolve() / item["id"].lower()
     if worktree.exists():
-        raise SystemExit(f"worktree already exists: {worktree}")
+        raise FactoryError(f"worktree already exists: {worktree}")
+    if branch_exists(branch):
+        raise FactoryError(f"branch already exists: {branch}")
+    ensure_backlog_writable()
 
-    proc = run(["git", "worktree", "add", "-b", branch, str(worktree), base], cwd=ROOT)
-    if proc.returncode != 0:
-        raise SystemExit(proc.stderr.strip() or "git worktree add failed")
+    original = copy.deepcopy(data)
+    data_link_created = False
+    try:
+        proc = run(
+            ["git", "worktree", "add", "-b", branch, str(worktree), base_sha],
+            cwd=ROOT,
+        )
+        if proc.returncode != 0:
+            raise FactoryError(proc.stderr.strip() or "git worktree add failed")
 
-    data_source = ROOT / "data"
-    data_link = worktree / "data"
-    if not args.no_data_link and data_source.exists() and not data_link.exists():
-        data_link.symlink_to(data_source, target_is_directory=True)
-        ignore_data_link(worktree)
+        data_source = ROOT / "data"
+        data_link = worktree / "data"
+        if not args.no_data_link and data_source.exists() and not data_link.exists():
+            data_link.symlink_to(data_source, target_is_directory=True)
+            data_link_created = True
+            ignore_data_link(worktree)
 
-    item["status"] = "doing"
-    save_backlog(data)
+        item["status"] = "doing"
+        save_backlog(data)
+    except Exception as exc:  # noqa: BLE001 - rollback, then re-raise clearly
+        errors = rollback_new(worktree, branch, original, data_link_created)
+        message = f"new failed: {exc}"
+        if errors:
+            message += "\nrollback errors:\n" + "\n".join(f"- {error}" for error in errors)
+            message += (
+                "\nrecovery: git worktree remove --force "
+                f"{worktree}; git branch -D {branch}"
+            )
+        raise FactoryError(message) from exc
 
     print(f"Backlog:  {backlog_path()}")
     print(f"Worktree: {worktree}")

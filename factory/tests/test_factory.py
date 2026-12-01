@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -187,6 +188,113 @@ class ControlWorktreeTests(unittest.TestCase):
                 )
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertIn("control worktree", err.getvalue())
+
+
+class NewTransactionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.backlog = self.tmp / "backlog.json"
+        self.backlog.write_text(EXAMPLE_BACKLOG.read_text(encoding="utf-8"), encoding="utf-8")
+        self.worktrees = self.tmp / "worktrees"
+        self.worktrees.mkdir()
+        self.worktree = self.worktrees / "example-path-config"
+        self.branch = "factory/example-path-config"
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_BACKLOG"] = str(self.backlog)
+        os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
+        self._cleanup()
+
+    def _cleanup(self) -> None:
+        if self.worktree.exists():
+            factory.run(
+                ["git", "worktree", "remove", "--force", str(self.worktree)],
+                cwd=factory.ROOT,
+            )
+            if self.worktree.exists():
+                shutil.rmtree(self.worktree, ignore_errors=True)
+        factory.run(["git", "branch", "-D", self.branch], cwd=factory.ROOT)
+
+    def tearDown(self) -> None:
+        self._cleanup()
+        if self._old_backlog is None:
+            os.environ.pop("FACTORY_BACKLOG", None)
+        else:
+            os.environ["FACTORY_BACKLOG"] = self._old_backlog
+        if self._old_control is None:
+            os.environ.pop("FACTORY_CONTROL", None)
+        else:
+            os.environ["FACTORY_CONTROL"] = self._old_control
+        self._tmp.cleanup()
+
+    def item(self) -> dict:
+        data = json.loads(self.backlog.read_text(encoding="utf-8"))
+        return data["items"][0]
+
+    def new(self, *extra: str) -> int:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return factory.main(
+                [
+                    "new",
+                    "example-path-config",
+                    "--base",
+                    "HEAD",
+                    "--worktree-dir",
+                    str(self.worktrees),
+                    *extra,
+                ]
+            )
+
+    def test_new_creates_worktree_branch_and_marks_doing(self) -> None:
+        code = self.new()
+        self.assertEqual(code, 0)
+        self.assertTrue(self.worktree.exists())
+        self.assertTrue(factory.branch_exists(self.branch))
+        self.assertEqual(self.item()["status"], "doing")
+
+    def test_existing_branch_fails_without_side_effects(self) -> None:
+        factory.run(["git", "branch", self.branch], cwd=factory.ROOT)
+        code = self.new()
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertFalse(self.worktree.exists())
+        self.assertEqual(self.item()["status"], "ready")
+
+    def test_existing_worktree_fails_without_branch(self) -> None:
+        self.worktree.mkdir()
+        code = self.new()
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertFalse(factory.branch_exists(self.branch))
+        self.assertEqual(self.item()["status"], "ready")
+
+    def test_bad_base_fails_without_side_effects(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = factory.main(
+                [
+                    "new",
+                    "example-path-config",
+                    "--base",
+                    "no-such-base",
+                    "--worktree-dir",
+                    str(self.worktrees),
+                ]
+            )
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertFalse(self.worktree.exists())
+        self.assertFalse(factory.branch_exists(self.branch))
+        self.assertEqual(self.item()["status"], "ready")
+
+    def test_save_failure_rolls_back(self) -> None:
+        with mock.patch.object(
+            factory,
+            "save_backlog",
+            side_effect=[OSError("disk full"), None],
+        ):
+            code = self.new()
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertFalse(self.worktree.exists())
+        self.assertFalse(factory.branch_exists(self.branch))
+        self.assertEqual(self.item()["status"], "ready")
 
 
 class BacklogTests(unittest.TestCase):

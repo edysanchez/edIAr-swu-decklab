@@ -76,6 +76,9 @@ That command:
   (`factory/backlog.json`, `factory/backlog.example.json` or
   `FACTORY_BACKLOG`).
 
+`new` preflights the branch, worktree, base and backlog. If any step fails, it
+rolls back the worktree, branch, data link and queue status.
+
 The item worktree is a clean checkout; the factory control plane stays in the
 control worktree. Queue commands (`list`, `show`, `new`, `packet`, `oracle`)
 refuse to run from an item worktree. Run checks against an item worktree with

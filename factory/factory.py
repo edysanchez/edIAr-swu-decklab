@@ -717,7 +717,7 @@ def cmd_new(args: argparse.Namespace) -> int:
         if proc.returncode != 0:
             raise FactoryError(proc.stderr.strip() or "git fetch failed")
 
-    base_sha = resolve_base(base)
+    base_sha = resolve_base(base, ROOT)
     branch = f"factory/{item['id'].lower()}"
     worktree = Path(args.worktree_dir).expanduser().resolve() / item["id"].lower()
     if worktree.exists():

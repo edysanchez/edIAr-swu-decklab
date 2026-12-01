@@ -21,6 +21,18 @@ EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
 CONTROL_WORKTREE = str(FACTORY_DIR.parent)
 
 
+def init_repo(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    for cmd in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.email", "test@example.com"],
+        ["git", "config", "user.name", "Test"],
+    ):
+        proc = factory.run(cmd, cwd=path)
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr)
+
+
 def make_item(item_id: str, **overrides: object) -> dict:
     item = {
         "id": item_id,
@@ -136,6 +148,16 @@ class RunCheckTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_PASS)
         summary = json.loads(buf.getvalue())["summary"]
         self.assertEqual(summary["status"], "PASS WITH WAIVER")
+
+    def test_check_allow_skip_returns_zero(self) -> None:
+        checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
+        with mock.patch.object(factory, "collect_checks", return_value=checks):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["check", "--allow-skip", "--json"])
+        self.assertEqual(code, factory.EXIT_PASS)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["summary"]["status"], "PASS WITH WAIVER")
 
 
 class OracleSummaryTests(unittest.TestCase):
@@ -553,6 +575,27 @@ class PacketWorktreeTests(unittest.TestCase):
         self.assertIn("NOT THE ITEM WORKTREE", text)
         self.assertIn(f"factory/{self.item_id}", text)
 
+    def test_packet_out_writes_a_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "packet.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = factory.main(
+                    [
+                        "packet",
+                        self.item_id,
+                        "--worktree",
+                        CONTROL_WORKTREE,
+                        "--no-check",
+                        "--base",
+                        "HEAD",
+                        "--out",
+                        str(out),
+                    ]
+                )
+            self.assertEqual(code, 2)
+            self.assertTrue(out.exists())
+            self.assertIn("Review packet", out.read_text(encoding="utf-8"))
+
 
 class OracleContractTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -649,6 +692,17 @@ class OracleContractTests(unittest.TestCase):
             code = factory.main(["oracle", "--json"])
         self.assertEqual(code, factory.EXIT_ERROR)
 
+    def test_oracle_json_without_cases_is_not_installed(self) -> None:
+        with mock.patch.dict(
+            os.environ, {"FACTORY_ORACLE_CASES": "/no/such/cases.json"}
+        ):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["oracle", "--json"])
+        self.assertEqual(code, factory.EXIT_NOT_RUN)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["status"], "not installed")
+
 
 class ControlWorktreeTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -733,17 +787,19 @@ class NewTransactionTests(unittest.TestCase):
         self._old_control = os.environ.get("FACTORY_CONTROL")
         os.environ["FACTORY_BACKLOG"] = str(self.backlog)
         os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
+        self.extra: list[tuple[Path, str]] = []
         self._cleanup()
 
     def _cleanup(self) -> None:
-        if self.worktree.exists():
-            factory.run(
-                ["git", "worktree", "remove", "--force", str(self.worktree)],
-                cwd=factory.ROOT,
-            )
-            if self.worktree.exists():
-                shutil.rmtree(self.worktree, ignore_errors=True)
-        factory.run(["git", "branch", "-D", self.branch], cwd=factory.ROOT)
+        for worktree, branch in [(self.worktree, self.branch), *self.extra]:
+            if worktree.exists():
+                factory.run(
+                    ["git", "worktree", "remove", "--force", str(worktree)],
+                    cwd=factory.ROOT,
+                )
+                if worktree.exists():
+                    shutil.rmtree(worktree, ignore_errors=True)
+            factory.run(["git", "branch", "-D", branch], cwd=factory.ROOT)
 
     def tearDown(self) -> None:
         self._cleanup()
@@ -761,12 +817,12 @@ class NewTransactionTests(unittest.TestCase):
         data = json.loads(self.backlog.read_text(encoding="utf-8"))
         return data["items"][0]
 
-    def new(self, *extra: str) -> int:
+    def new_item(self, item_id: str, *extra: str) -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             return factory.main(
                 [
                     "new",
-                    self.item_id,
+                    item_id,
                     "--base",
                     "HEAD",
                     "--worktree-dir",
@@ -775,12 +831,46 @@ class NewTransactionTests(unittest.TestCase):
                 ]
             )
 
+    def new(self, *extra: str) -> int:
+        return self.new_item(self.item_id, *extra)
+
+    def add_item(self) -> str:
+        data = json.loads(self.backlog.read_text(encoding="utf-8"))
+        item = dict(data["items"][0])
+        item["id"] = f"second-{uuid.uuid4().hex[:8]}"
+        data["items"].append(item)
+        self.backlog.write_text(json.dumps(data), encoding="utf-8")
+        self.extra.append(
+            (self.worktrees / item["id"], f"factory/{item['id']}")
+        )
+        return str(item["id"])
+
+    def status_of(self, item_id: str) -> str:
+        data = json.loads(self.backlog.read_text(encoding="utf-8"))
+        return next(
+            str(item["status"]) for item in data["items"] if item["id"] == item_id
+        )
+
     def test_new_creates_worktree_branch_and_marks_doing(self) -> None:
         code = self.new()
         self.assertEqual(code, 0)
         self.assertTrue(self.worktree.exists())
         self.assertTrue(factory.branch_exists(self.branch))
         self.assertEqual(self.item()["status"], "doing")
+
+    def test_wip_limit_blocks_a_second_item(self) -> None:
+        second = self.add_item()
+        self.assertEqual(self.new(), 0)
+        self.assertEqual(self.new_item(second), factory.EXIT_ERROR)
+        self.assertFalse((self.worktrees / second).exists())
+        self.assertEqual(self.status_of(second), "ready")
+
+    def test_force_ignores_the_wip_limit(self) -> None:
+        second = self.add_item()
+        self.assertEqual(self.new(), 0)
+        self.assertEqual(self.new_item(second, "--force"), 0)
+        self.assertTrue((self.worktrees / second).exists())
+        self.assertEqual(self.status_of(second), "doing")
 
     def test_existing_branch_fails_without_side_effects(self) -> None:
         factory.run(["git", "branch", self.branch], cwd=factory.ROOT)
@@ -813,12 +903,18 @@ class NewTransactionTests(unittest.TestCase):
         self.assertFalse(factory.branch_exists(self.branch))
         self.assertEqual(self.item()["status"], "ready")
 
-    def test_save_failure_rolls_back(self) -> None:
-        with mock.patch.object(
-            factory,
-            "save_backlog",
-            side_effect=[OSError("disk full"), None],
-        ):
+    def test_failure_after_save_restores_the_backlog(self) -> None:
+        real_save = factory.save_backlog
+        calls = 0
+
+        def save_then_fail(data: dict) -> None:
+            nonlocal calls
+            real_save(data)
+            calls += 1
+            if calls == 1:
+                raise OSError("after write")
+
+        with mock.patch.object(factory, "save_backlog", side_effect=save_then_fail):
             code = self.new()
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertFalse(self.worktree.exists())
@@ -826,49 +922,91 @@ class NewTransactionTests(unittest.TestCase):
         self.assertEqual(self.item()["status"], "ready")
 
 
-    def test_check_allow_skip_returns_zero(self) -> None:
-        checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
-        with mock.patch.object(factory, "collect_checks", return_value=checks):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                code = factory.main(["check", "--allow-skip", "--json"])
-        self.assertEqual(code, 0)
-        payload = json.loads(buf.getvalue())
-        self.assertEqual(payload["summary"]["status"], "PASS WITH WAIVER")
+class DataLinkTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / "repo"
+        init_repo(self.repo)
+        self.item_id = f"data-item-{uuid.uuid4().hex[:8]}"
+        self.backlog = Path(self._tmp.name) / "backlog.json"
+        self.backlog.write_text(
+            json.dumps(make_backlog(make_item(self.item_id))), encoding="utf-8"
+        )
+        self.worktrees = Path(self._tmp.name) / "worktrees"
+        self.worktree = self.worktrees / self.item_id
+        self.branch = f"factory/{self.item_id}"
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_BACKLOG"] = str(self.backlog)
+        os.environ["FACTORY_CONTROL"] = str(self.repo)
+        self.addCleanup(self._restore_env)
+        self._root_patch = mock.patch.object(factory, "ROOT", self.repo)
+        self._root_patch.start()
+        self.addCleanup(self._root_patch.stop)
+        self.addCleanup(self._cleanup)
 
-    def test_packet_out_writes_a_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "packet.md"
-            with contextlib.redirect_stdout(io.StringIO()):
-                code = factory.main(
-                    [
-                        "packet",
-                        self.item_id,
-                        "--worktree",
-                        CONTROL_WORKTREE,
-                        "--no-check",
-                        "--base",
-                        "HEAD",
-                        "--out",
-                        str(out),
-                    ]
-                )
-            self.assertEqual(code, 2)
-            self.assertTrue(out.exists())
-            self.assertIn("Review packet", out.read_text(encoding="utf-8"))
-
-    def test_oracle_json_without_cases(self) -> None:
-        with mock.patch.dict(
-            os.environ, {"FACTORY_ORACLE_CASES": "/no/such/cases.json"}
+    def _restore_env(self) -> None:
+        for name, old in (
+            ("FACTORY_BACKLOG", self._old_backlog),
+            ("FACTORY_CONTROL", self._old_control),
         ):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                code = factory.main(
-                    ["oracle", "--json", "--worktree", str(FACTORY_DIR.parent)]
-                )
-        self.assertEqual(code, 2)
-        payload = json.loads(buf.getvalue())
-        self.assertEqual(payload["status"], "not installed")
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    def _cleanup(self) -> None:
+        if self.worktree.exists():
+            factory.run(
+                ["git", "worktree", "remove", "--force", str(self.worktree)],
+                cwd=self.repo,
+            )
+        factory.run(["git", "branch", "-D", self.branch], cwd=self.repo)
+
+    def add_data(self) -> None:
+        (self.repo / "data").mkdir()
+        (self.repo / "data" / "cards.json").write_text("{}", encoding="utf-8")
+
+    def commit_base(self) -> None:
+        (self.repo / "README.md").write_text("# Repo\n", encoding="utf-8")
+        factory.run(["git", "add", "README.md"], cwd=self.repo)
+        proc = factory.run(["git", "commit", "-qm", "base"], cwd=self.repo)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def new(self, *extra: str) -> int:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return factory.main(
+                [
+                    "new",
+                    self.item_id,
+                    "--base",
+                    "HEAD",
+                    "--worktree-dir",
+                    str(self.worktrees),
+                    *extra,
+                ]
+            )
+
+    def test_new_links_data_and_keeps_the_worktree_clean(self) -> None:
+        self.commit_base()
+        self.add_data()
+        self.assertEqual(self.new(), 0)
+        link = self.worktree / "data"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), (self.repo / "data").resolve())
+        self.assertEqual(factory.git_output(["status", "--short"], self.worktree), "")
+
+    def test_no_data_link_skips_the_symlink(self) -> None:
+        self.commit_base()
+        self.add_data()
+        self.assertEqual(self.new("--no-data-link"), 0)
+        self.assertFalse((self.worktree / "data").exists())
+
+    def test_new_without_data_source_does_not_link(self) -> None:
+        self.commit_base()
+        self.assertEqual(self.new(), 0)
+        self.assertFalse((self.worktree / "data").exists())
 
 
 class ExampleBacklogTests(unittest.TestCase):
@@ -1149,6 +1287,59 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("reference.md", targets)
         self.assertNotIn("inline.md", targets)
         self.assertNotIn("fenced.md", targets)
+
+
+class DataGuardTests(unittest.TestCase):
+    def test_tracked_data_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            (repo / "data").mkdir()
+            (repo / "data" / "cards.json").write_text("{}", encoding="utf-8")
+            factory.run(["git", "add", "data/cards.json"], cwd=repo)
+            result = factory.check_data_guard(repo)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("tracked card data found", result["detail"])
+
+    def test_untracked_data_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            (repo / "data").mkdir()
+            (repo / "data" / "cards.json").write_text("{}", encoding="utf-8")
+            result = factory.check_data_guard(repo)
+        self.assertEqual(result["status"], "PASS")
+
+
+class LinkCheckTests(unittest.TestCase):
+    def test_broken_link_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            (repo / "docs").mkdir()
+            (repo / "docs" / "a.md").write_text(
+                "[missing](missing.md)\n", encoding="utf-8"
+            )
+            result = factory.check_links(repo)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("docs/a.md: missing.md", result["output"])
+
+    def test_valid_links_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            (repo / "docs").mkdir()
+            (repo / "docs" / "a.md").write_text(
+                "[ok](b.md)\n"
+                "[anchor](#section)\n"
+                "[web](https://example.com)\n"
+                "`[inline](inline.md)`\n"
+                "```\n[fenced](fenced.md)\n```\n",
+                encoding="utf-8",
+            )
+            (repo / "docs" / "b.md").write_text("# B\n", encoding="utf-8")
+            result = factory.check_links(repo)
+        self.assertEqual(result["status"], "PASS")
 
 
 class WorktreeValidationTests(unittest.TestCase):

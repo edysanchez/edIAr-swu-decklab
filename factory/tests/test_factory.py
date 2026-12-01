@@ -79,6 +79,27 @@ class GateTests(unittest.TestCase):
         )
 
 
+class OracleSummaryTests(unittest.TestCase):
+    def test_empty_results_is_not_run(self) -> None:
+        summary = factory.oracle_summary({"results": []})
+        self.assertEqual(summary["status"], "not run")
+
+    def test_unknown_result_status_is_error(self) -> None:
+        summary = factory.oracle_summary({"results": [{"status": "MAYBE"}]})
+        self.assertEqual(summary["status"], "error")
+
+    def test_non_object_result_is_error(self) -> None:
+        summary = factory.oracle_summary({"results": ["PASS"]})
+        self.assertEqual(summary["status"], "error")
+
+    def test_mixed_known_statuses_still_summarize(self) -> None:
+        summary = factory.oracle_summary(
+            {"results": [{"status": "PASS"}, {"status": "FAIL"}]}
+        )
+        self.assertEqual(summary["status"], "fail")
+        self.assertIn("1 passed", summary["detail"])
+
+
 class CliGateTests(unittest.TestCase):
     def setUp(self) -> None:
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")
@@ -556,6 +577,18 @@ class OracleContractTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_ERROR)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["status"], "error")
+
+    def test_oracle_json_empty_results_is_not_run(self) -> None:
+        self.write_runner(json.dumps({"results": []}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = factory.main(["oracle", "--json"])
+        self.assertEqual(code, factory.EXIT_NOT_RUN)
+
+    def test_oracle_json_unknown_status_is_error(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "MAYBE"}]}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = factory.main(["oracle", "--json"])
+        self.assertEqual(code, factory.EXIT_ERROR)
 
 
 class ControlWorktreeTests(unittest.TestCase):

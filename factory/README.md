@@ -204,6 +204,9 @@ run may return `{"status": "skip", "reason": "..."}` instead. The core maps
 `PASS` to exit `0`, `FAIL` to `1`, `ERROR` to `3`, and `skip` to `2`. Invalid
 JSON is `3` (ERROR).
 
+An empty `results` list is `2` (NOT RUN), not a green oracle. An unknown result
+status, or a result that is not an object, is `3` (ERROR).
+
 The SWU integration's first run is expected to be **red**: `leader-count-2` and
 `secondleader` currently fail. That is not a core bug; it is the product gap the
 oracle exposes.

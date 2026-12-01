@@ -832,11 +832,17 @@ def oracle_summary(payload: object) -> dict[str, str]:
     results = payload.get("results")
     if not isinstance(results, list):
         return {"status": "error", "detail": "oracle result is not a list"}
-    statuses = [
-        str(result.get("status", ""))
-        for result in results
-        if isinstance(result, dict)
-    ]
+    if not results:
+        return {"status": "not run", "detail": "oracle returned no results"}
+    if not all(isinstance(result, dict) for result in results):
+        return {"status": "error", "detail": "oracle result entry is not an object"}
+    statuses = [str(result.get("status", "")) for result in results]
+    unknown = [status for status in statuses if status not in {"PASS", "FAIL", "ERROR"}]
+    if unknown:
+        return {
+            "status": "error",
+            "detail": f"unknown oracle status: {', '.join(unknown)}",
+        }
     passed = statuses.count("PASS")
     failed = statuses.count("FAIL")
     errors = statuses.count("ERROR")

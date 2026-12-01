@@ -109,7 +109,7 @@ class CliGateTests(unittest.TestCase):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = factory.main(
-                ["packet", "example-path-config", "--no-check"]
+                ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
             )
         self.assertEqual(code, 0)
         self.assertIn("Gate: not run", buf.getvalue())
@@ -119,7 +119,9 @@ class CliGateTests(unittest.TestCase):
         with mock.patch.object(factory, "collect_checks", return_value=checks):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = factory.main(["packet", "example-path-config"])
+                code = factory.main(
+                    ["packet", "example-path-config", "--base", "HEAD"]
+                )
         self.assertEqual(code, 2)
         self.assertIn("NOT RUN", buf.getvalue())
 
@@ -132,7 +134,7 @@ class CliGateTests(unittest.TestCase):
                     "example-path-config",
                     "--no-check",
                     "--base",
-                    "HEAD~1",
+                    "HEAD",
                 ]
             )
         self.assertEqual(code, 0)
@@ -189,7 +191,7 @@ class CliGateTests(unittest.TestCase):
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         code = factory.main(
-                            ["packet", "rules-item", "--base", "HEAD~1"]
+                            ["packet", "rules-item", "--base", "HEAD"]
                         )
             finally:
                 if old is None:
@@ -225,7 +227,7 @@ class CliGateTests(unittest.TestCase):
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         code = factory.main(
-                            ["packet", "rules-item", "--base", "HEAD~1"]
+                            ["packet", "rules-item", "--base", "HEAD"]
                         )
             finally:
                 if old is None:
@@ -297,7 +299,7 @@ class ControlWorktreeTests(unittest.TestCase):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 code = factory.main(
-                    ["packet", "example-path-config", "--no-check"]
+                    ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
                 )
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertIn("control worktree", err.getvalue())
@@ -452,7 +454,9 @@ class BacklogTests(unittest.TestCase):
     def test_packet_without_checks(self) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = factory.main(["packet", "example-path-config", "--no-check"])
+            code = factory.main(
+                ["packet", "example-path-config", "--no-check", "--base", "HEAD"]
+            )
         self.assertEqual(code, 0)
         text = buf.getvalue()
         self.assertIn("Review packet — example-path-config", text)

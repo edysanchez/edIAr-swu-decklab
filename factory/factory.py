@@ -864,7 +864,6 @@ def cmd_packet(args: argparse.Namespace) -> int:
         gate_line = "Gate: not run (no checks requested)"
     else:
         gate_code, _ = gate_result(checks, allow_skip=args.allow_skip)
-        gate_line = f"Gate: {gate_summary(checks, allow_skip=args.allow_skip)}"
 
     oracle = oracle_status(
         cwd,
@@ -882,6 +881,14 @@ def cmd_packet(args: argparse.Namespace) -> int:
             and not args.allow_skip
         ):
             gate_code = EXIT_NOT_RUN
+
+    if not args.no_check:
+        passed, failed, skipped = gate_counts(checks)
+        check_label = gate_result(checks, allow_skip=args.allow_skip)[1]
+        gate_line = (
+            f"Gate: {passed} PASS, {failed} FAIL, {skipped} SKIP — "
+            f"checks {check_label}; oracle {oracle['status']} (exit {gate_code})"
+        )
 
     base_ref = args.base
     base_sha = resolve_base(base_ref, cwd)

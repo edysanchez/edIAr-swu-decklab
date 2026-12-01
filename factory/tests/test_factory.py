@@ -234,6 +234,7 @@ class CliGateTests(unittest.TestCase):
                     os.environ["FACTORY_BACKLOG"] = old
         self.assertEqual(code, 1)
         self.assertIn("Oracle: fail", buf.getvalue())
+        self.assertIn("oracle fail", buf.getvalue())
 
 
 class ControlWorktreeTests(unittest.TestCase):

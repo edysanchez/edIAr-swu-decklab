@@ -87,56 +87,56 @@ def backlog_path() -> Path:
 
 def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
     if not isinstance(data, dict):
-        raise SystemExit(f"{name}: top-level object required")
+        raise FactoryError(f"{name}: top-level object required")
     payload = cast(dict[str, Any], data)
     items = payload.get("items")
     if not isinstance(items, list):
-        raise SystemExit(f"{name}: 'items' must be a list")
+        raise FactoryError(f"{name}: 'items' must be a list")
     wip_limit = payload.get("wip_limit", 1)
     if isinstance(wip_limit, bool) or not isinstance(wip_limit, int) or wip_limit < 1:
-        raise SystemExit(f"{name}: wip_limit must be an integer >= 1")
+        raise FactoryError(f"{name}: wip_limit must be an integer >= 1")
     seen: dict[str, str] = {}
     for index, raw_item in enumerate(items):
         if not isinstance(raw_item, dict):
-            raise SystemExit(f"{name}: item {index} must be an object")
+            raise FactoryError(f"{name}: item {index} must be an object")
         item = cast(dict[str, Any], raw_item)
         item_id = item.get("id")
         if not isinstance(item_id, str) or not ID_RE.fullmatch(item_id):
-            raise SystemExit(f"{name}: invalid id at item {index}: {item_id!r}")
+            raise FactoryError(f"{name}: invalid id at item {index}: {item_id!r}")
         key = item_id.lower()
         if key in seen:
-            raise SystemExit(f"{name}: duplicate id {item_id!r} (also {seen[key]})")
+            raise FactoryError(f"{name}: duplicate id {item_id!r} (also {seen[key]})")
         seen[key] = item_id
         if not isinstance(item.get("title"), str) or not item["title"].strip():
-            raise SystemExit(f"{name}: {item_id} needs a non-empty title")
+            raise FactoryError(f"{name}: {item_id} needs a non-empty title")
         if item.get("status") not in STATUSES:
-            raise SystemExit(
+            raise FactoryError(
                 f"{name}: {item_id} has invalid status {item.get('status')!r}"
             )
         if item.get("priority") not in PRIORITIES:
-            raise SystemExit(
+            raise FactoryError(
                 f"{name}: {item_id} has invalid priority {item.get('priority')!r}"
             )
         if item.get("risk") not in RISKS:
-            raise SystemExit(f"{name}: {item_id} has invalid risk {item.get('risk')!r}")
+            raise FactoryError(f"{name}: {item_id} has invalid risk {item.get('risk')!r}")
         milestone = item.get("milestone")
         if milestone is not None and milestone not in MILESTONES:
-            raise SystemExit(
+            raise FactoryError(
                 f"{name}: {item_id} has invalid milestone {milestone!r}"
             )
         data_touch = item.get("data_touch", False)
         if not isinstance(data_touch, bool):
-            raise SystemExit(f"{name}: {item_id} data_touch must be a boolean")
+            raise FactoryError(f"{name}: {item_id} data_touch must be a boolean")
         for field in ("acceptance", "oracle"):
             value = item.get(field, [])
             if not isinstance(value, list) or not all(
                 isinstance(entry, str) for entry in value
             ):
-                raise SystemExit(f"{name}: {item_id} {field} must be a list of strings")
+                raise FactoryError(f"{name}: {item_id} {field} must be a list of strings")
         for field in ("scope", "source", "notes"):
             value = item.get(field)
             if value is not None and not isinstance(value, str):
-                raise SystemExit(f"{name}: {item_id} {field} must be a string")
+                raise FactoryError(f"{name}: {item_id} {field} must be a string")
     return payload
 
 
@@ -155,11 +155,11 @@ def backlog_warnings(data: dict[str, Any]) -> list[str]:
 def load_backlog() -> dict[str, Any]:
     path = backlog_path()
     if not path.exists():
-        raise SystemExit(f"backlog not found: {path}")
+        raise FactoryError(f"backlog not found: {path}")
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise SystemExit(f"{path}: cannot read backlog: {exc}") from exc
+        raise FactoryError(f"{path}: cannot read backlog: {exc}") from exc
     data = validate_backlog(raw, path.name)
     for warning in backlog_warnings(data):
         print(f"warning: {warning}", file=sys.stderr)
@@ -197,7 +197,7 @@ def find_item(data: dict[str, Any], item_id: str) -> dict[str, Any]:
     for item in items:
         if item["id"].lower() == lowered:
             return cast(dict[str, Any], item)
-    raise SystemExit(f"unknown item: {item_id}")
+    raise FactoryError(f"unknown item: {item_id}")
 
 
 def wip_items(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -743,7 +743,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     behind: int | None = int(behind_raw) if behind_raw and behind_raw.isdigit() else None
     dirty = git_output(["status", "--short"], cwd)
     if dirty is None:
-        raise SystemExit(f"git status failed in {cwd}")
+        raise FactoryError(f"git status failed in {cwd}")
     data = (cwd / "data").exists()
     payload = {
         "worktree": str(cwd),

@@ -578,6 +578,61 @@ class StatusTests(unittest.TestCase):
         self.assertIn("not a git worktree", err.getvalue())
 
 
+class ErrorExitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
+        self.addCleanup(self._restore_env)
+        self.path = Path(self._tmp.name) / "backlog.json"
+
+    def _restore_env(self) -> None:
+        for name, old in (
+            ("FACTORY_BACKLOG", self._old_backlog),
+            ("FACTORY_CONTROL", self._old_control),
+        ):
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    def run_cli(self, *argv: str) -> tuple[int, str]:
+        os.environ["FACTORY_BACKLOG"] = str(self.path)
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = factory.main(list(argv))
+        return code, err.getvalue()
+
+    def test_unknown_item_exits_error(self) -> None:
+        self.path.write_text(
+            json.dumps(make_backlog(make_item("known"))), encoding="utf-8"
+        )
+        code, err = self.run_cli("show", "nope")
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("error: unknown item: nope", err)
+
+    def test_missing_backlog_exits_error(self) -> None:
+        code, err = self.run_cli("list")
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("error: backlog not found", err)
+
+    def test_invalid_backlog_exits_error(self) -> None:
+        self.path.write_text(
+            json.dumps({"items": [{"id": "Bad ID"}]}), encoding="utf-8"
+        )
+        code, err = self.run_cli("list")
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("error: backlog.json:", err)
+
+    def test_status_git_failure_exits_error(self) -> None:
+        with mock.patch.object(factory, "git_output", return_value=None):
+            code, err = self.run_cli("status")
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("error: git status failed", err)
+
+
 class BacklogTests(unittest.TestCase):
     def setUp(self) -> None:
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")
@@ -660,19 +715,19 @@ class BacklogValidationTests(unittest.TestCase):
         self.assertIn("functional core (F1)", text)
 
     def test_validate_rejects_invalid_priority(self) -> None:
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(factory.FactoryError):
             factory.validate_backlog(
                 make_backlog(make_item("bad-priority", priority="urgent"))
             )
 
     def test_validate_rejects_invalid_status(self) -> None:
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(factory.FactoryError):
             factory.validate_backlog(
                 make_backlog(make_item("bad-status", status="Doing"))
             )
 
     def test_validate_rejects_invalid_id(self) -> None:
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(factory.FactoryError):
             factory.validate_backlog(make_backlog(make_item("Bad ID")))
 
     def test_validate_rejects_duplicate_id(self) -> None:
@@ -680,7 +735,7 @@ class BacklogValidationTests(unittest.TestCase):
             make_item("legality-parity"),
             make_item("legality-parity"),
         )
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(factory.FactoryError):
             factory.validate_backlog(data)
 
     def test_t3_without_oracle_warns(self) -> None:

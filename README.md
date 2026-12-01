@@ -24,11 +24,14 @@ Some paths are planned; files are added as the project grows.
 
 ```
 skills/swu-review/   # portable AI skill: SKILL.md, scripts, reference
+factory/             # software factory: backlog, worktrees, checks, packet
 cases/               # case studies (decklists + notes)
 docs/                # rules, metrics, data sources, roadmap
 ```
 
-Card data is cached locally in `data/` and is not published.
+Card data is cached locally in `data/` and is not published. The software
+factory under [`factory/`](factory/README.md) tracks work items, creates isolated
+worktrees and produces the evidence packet for review.
 
 ## Development
 
@@ -37,9 +40,11 @@ Install the dev tools and run the checks:
 ```bash
 python3 -m pip install ".[dev]"
 python3 -m unittest discover -s skills/swu-review/tests
+python3 -m unittest discover -s factory/tests
 python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
+python3 -m mypy factory/factory.py
 python3 -m coverage run -m unittest discover -s skills/swu-review/tests
 python3 -m coverage report -m
 ```

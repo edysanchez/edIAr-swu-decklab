@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 FACTORY_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FACTORY_DIR))
@@ -37,6 +39,72 @@ def make_item(item_id: str, **overrides: object) -> dict:
 
 def make_backlog(*items: dict) -> dict:
     return {"wip_limit": 1, "items": list(items)}
+
+
+def make_check(name: str, status: str) -> dict:
+    return {"name": name, "status": status, "detail": "", "output": ""}
+
+
+class GateTests(unittest.TestCase):
+    def test_all_pass(self) -> None:
+        self.assertEqual(
+            factory.gate_result([make_check("tests", "PASS")]),
+            (0, "PASS"),
+        )
+
+    def test_fail_wins(self) -> None:
+        self.assertEqual(
+            factory.gate_result(
+                [make_check("tests", "PASS"), make_check("ruff", "FAIL")]
+            ),
+            (1, "FAIL"),
+        )
+
+    def test_skip_is_not_run_by_default(self) -> None:
+        self.assertEqual(
+            factory.gate_result([make_check("tests", "PASS"), make_check("ruff", "SKIP")]),
+            (2, "NOT RUN"),
+        )
+
+    def test_skip_with_allow_skip(self) -> None:
+        self.assertEqual(
+            factory.gate_result(
+                [make_check("tests", "PASS"), make_check("ruff", "SKIP")],
+                allow_skip=True,
+            ),
+            (0, "PASS WITH WAIVER"),
+        )
+
+
+class CliGateTests(unittest.TestCase):
+    def test_check_json_includes_summary(self) -> None:
+        checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
+        with mock.patch.object(factory, "collect_checks", return_value=checks):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["check", "--json"])
+        self.assertEqual(code, 2)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["summary"]["status"], "NOT RUN")
+        self.assertEqual(payload["summary"]["skipped"], 1)
+
+    def test_packet_no_check_reports_not_run(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(
+                ["packet", "example-path-config", "--no-check"]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("Gate: not run", buf.getvalue())
+
+    def test_packet_with_skip_returns_not_run(self) -> None:
+        checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
+        with mock.patch.object(factory, "collect_checks", return_value=checks):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["packet", "example-path-config"])
+        self.assertEqual(code, 2)
+        self.assertIn("NOT RUN", buf.getvalue())
 
 
 class BacklogTests(unittest.TestCase):
@@ -167,12 +235,12 @@ class WorktreeValidationTests(unittest.TestCase):
         factory.require_worktree(FACTORY_DIR.parent)
 
     def test_require_worktree_rejects_missing_path(self) -> None:
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(factory.FactoryError):
             factory.require_worktree(Path("/tmp/opencode/no-such-worktree"))
 
     def test_require_worktree_rejects_non_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(factory.FactoryError):
                 factory.require_worktree(Path(tmp))
 
     def test_check_data_guard_fails_on_non_repo(self) -> None:
@@ -187,8 +255,9 @@ class WorktreeValidationTests(unittest.TestCase):
 
     def test_check_rejects_non_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(SystemExit):
-                factory.main(["check", "--worktree", tmp])
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = factory.main(["check", "--worktree", tmp])
+        self.assertEqual(code, factory.EXIT_ERROR)
 
 
 if __name__ == "__main__":

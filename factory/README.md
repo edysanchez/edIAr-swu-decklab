@@ -118,8 +118,10 @@ allows:
 | `mypy-factory` | `python3 -m mypy factory/factory.py` if available |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
 
-If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. Use
-`--strict` to make skips fail. Install the declared tools with:
+If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. By default
+`check` and `packet` exit `2` (NOT RUN) when any check is a `SKIP`; use
+`--allow-skip` to accept the waiver explicitly. Exit codes: `0` PASS, `1` FAIL,
+`2` NOT RUN, `3` ERROR. Install the declared tools with:
 
 ```bash
 python3 -m pip install ".[dev]"

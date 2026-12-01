@@ -25,6 +25,10 @@ from typing import Any, cast
 ROOT = Path(__file__).resolve().parents[1]
 FACTORY_DIR = ROOT / "factory"
 ORACLE_CASES = FACTORY_DIR / "oracle_cases" / "legality.json"
+EXIT_PASS = 0
+EXIT_FAIL = 1
+EXIT_NOT_RUN = 2
+EXIT_ERROR = 3
 DEFAULT_WORKTREES = Path(
     os.environ.get("FACTORY_WORKTREES", "/tmp/opencode/factory-worktrees")
 )
@@ -51,6 +55,10 @@ GATES: dict[str, dict[str, object]] = {
 }
 ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+
+
+class FactoryError(Exception):
+    """A recoverable factory error; the CLI reports it with exit 3."""
 
 
 # ---------------------------------------------------------------------------
@@ -301,13 +309,13 @@ def resolve_worktree(value: str | None) -> Path:
 def require_worktree(cwd: Path) -> None:
     """Fail closed unless cwd is a git worktree root."""
     if not cwd.is_dir():
-        raise SystemExit(f"not a directory: {cwd}")
+        raise FactoryError(f"not a directory: {cwd}")
     proc = run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"], cwd=cwd)
     if proc.returncode != 0:
-        raise SystemExit(f"not a git worktree: {cwd}")
+        raise FactoryError(f"not a git worktree: {cwd}")
     top = Path(proc.stdout.strip()).resolve()
     if top != cwd.resolve():
-        raise SystemExit(f"not a worktree root: {cwd} (root: {top})")
+        raise FactoryError(f"not a worktree root: {cwd} (root: {top})")
 
 
 def module_available(name: str) -> bool:
@@ -327,10 +335,14 @@ def run_check(
     except subprocess.TimeoutExpired:
         return {"name": name, "status": "FAIL", "detail": "timeout", "output": ""}
     output = (proc.stdout + "\n" + proc.stderr).strip()
+    detail = f"exit {proc.returncode}"
+    skipped = re.search(r"skipped=(\d+)", output)
+    if skipped and skipped.group(1) != "0":
+        detail += f", {skipped.group(1)} skipped"
     return {
         "name": name,
         "status": "PASS" if proc.returncode == 0 else "FAIL",
-        "detail": f"exit {proc.returncode}",
+        "detail": detail,
         "output": output,
     }
 
@@ -484,6 +496,34 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
     return checks
 
 
+def gate_result(
+    checks: list[dict[str, Any]], allow_skip: bool = False
+) -> tuple[int, str]:
+    statuses = [str(check.get("status", "")) for check in checks]
+    if "FAIL" in statuses:
+        return EXIT_FAIL, "FAIL"
+    if "SKIP" in statuses:
+        if allow_skip:
+            return EXIT_PASS, "PASS WITH WAIVER"
+        return EXIT_NOT_RUN, "NOT RUN"
+    return EXIT_PASS, "PASS"
+
+
+def gate_counts(checks: list[dict[str, Any]]) -> tuple[int, int, int]:
+    statuses = [str(check.get("status", "")) for check in checks]
+    return (
+        statuses.count("PASS"),
+        statuses.count("FAIL"),
+        statuses.count("SKIP"),
+    )
+
+
+def gate_summary(checks: list[dict[str, Any]], allow_skip: bool = False) -> str:
+    code, label = gate_result(checks, allow_skip)
+    passed, failed, skipped = gate_counts(checks)
+    return f"{passed} PASS, {failed} FAIL, {skipped} SKIP — {label} (exit {code})"
+
+
 def print_checks(checks: list[dict[str, Any]], show_output: bool = False) -> None:
     print(f"{'CHECK':<14} {'STATUS':<6} DETAIL")
     for check in checks:
@@ -609,17 +649,29 @@ def cmd_check(args: argparse.Namespace) -> int:
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
     checks = collect_checks(cwd)
+    code, label = gate_result(checks, allow_skip=args.allow_skip)
+    passed, failed, skipped = gate_counts(checks)
     if args.json:
-        print(json.dumps(checks, indent=2))
+        print(
+            json.dumps(
+                {
+                    "checks": checks,
+                    "summary": {
+                        "status": label,
+                        "exit_code": code,
+                        "passed": passed,
+                        "failed": failed,
+                        "skipped": skipped,
+                    },
+                },
+                indent=2,
+            )
+        )
     else:
         print_checks(checks, show_output=args.show_output)
-    failed = [check for check in checks if check["status"] == "FAIL"]
-    skipped = [check for check in checks if check["status"] == "SKIP"]
-    if failed:
-        return 1
-    if args.strict and skipped:
-        return 1
-    return 0
+        print()
+        print(f"Summary: {gate_summary(checks, allow_skip=args.allow_skip)}")
+    return code
 
 
 def cmd_oracle(args: argparse.Namespace) -> int:
@@ -649,10 +701,16 @@ def cmd_packet(args: argparse.Namespace) -> int:
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
     checks = [] if args.no_check else collect_checks(cwd)
+    if args.no_check:
+        gate_code = EXIT_PASS
+        gate_line = "Gate: not run (no checks requested)"
+    else:
+        gate_code, _ = gate_result(checks, allow_skip=args.allow_skip)
+        gate_line = f"Gate: {gate_summary(checks, allow_skip=args.allow_skip)}"
     status = git_output(["status", "--short"], cwd)
     diffstat = git_output(["diff", "--stat", "HEAD"], cwd)
     if status is None or diffstat is None:
-        raise SystemExit(f"git status/diff failed in {cwd}")
+        raise FactoryError(f"git status/diff failed in {cwd}")
 
     lines = [
         f"# Review packet — {item['id']}",
@@ -681,6 +739,8 @@ def cmd_packet(args: argparse.Namespace) -> int:
     else:
         lines.append("Not run (`--no-check`).")
     lines += [
+        "",
+        gate_line,
         "",
         "## Working tree",
         "",
@@ -716,7 +776,7 @@ def cmd_packet(args: argparse.Namespace) -> int:
         print(out)
     else:
         print(body)
-    return 0
+    return gate_code
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -753,7 +813,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--worktree")
     check.add_argument("--json", action="store_true")
     check.add_argument("--show-output", action="store_true", help="print failing output")
-    check.add_argument("--strict", action="store_true", help="treat SKIP as failure")
+    check.add_argument(
+        "--allow-skip",
+        action="store_true",
+        help="exit 0 when the only non-pass results are SKIPs",
+    )
     check.set_defaults(func=cmd_check)
 
     oracle = sub.add_parser("oracle", help="run the adversarial legality oracle")
@@ -766,6 +830,11 @@ def build_parser() -> argparse.ArgumentParser:
     packet.add_argument("--worktree")
     packet.add_argument("--out", help="write the packet to a file")
     packet.add_argument("--no-check", action="store_true", help="skip verification")
+    packet.add_argument(
+        "--allow-skip",
+        action="store_true",
+        help="exit 0 when the only non-pass results are SKIPs",
+    )
     packet.set_defaults(func=cmd_packet)
     return parser
 
@@ -773,7 +842,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except FactoryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except Exception as exc:  # noqa: BLE001 - the CLI reports, never hides
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
 
 
 if __name__ == "__main__":

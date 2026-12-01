@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -309,12 +310,15 @@ class NewTransactionTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
+        self.item_id = f"example-path-config-{uuid.uuid4().hex[:8]}"
         self.backlog = self.tmp / "backlog.json"
-        self.backlog.write_text(EXAMPLE_BACKLOG.read_text(encoding="utf-8"), encoding="utf-8")
+        data = json.loads(EXAMPLE_BACKLOG.read_text(encoding="utf-8"))
+        data["items"][0]["id"] = self.item_id
+        self.backlog.write_text(json.dumps(data), encoding="utf-8")
         self.worktrees = self.tmp / "worktrees"
         self.worktrees.mkdir()
-        self.worktree = self.worktrees / "example-path-config"
-        self.branch = "factory/example-path-config"
+        self.worktree = self.worktrees / self.item_id
+        self.branch = f"factory/{self.item_id}"
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")
         self._old_control = os.environ.get("FACTORY_CONTROL")
         os.environ["FACTORY_BACKLOG"] = str(self.backlog)
@@ -352,7 +356,7 @@ class NewTransactionTests(unittest.TestCase):
             return factory.main(
                 [
                     "new",
-                    "example-path-config",
+                    self.item_id,
                     "--base",
                     "HEAD",
                     "--worktree-dir",
@@ -387,7 +391,7 @@ class NewTransactionTests(unittest.TestCase):
             code = factory.main(
                 [
                     "new",
-                    "example-path-config",
+                    self.item_id,
                     "--base",
                     "no-such-base",
                     "--worktree-dir",
@@ -429,7 +433,7 @@ class NewTransactionTests(unittest.TestCase):
                 code = factory.main(
                     [
                         "packet",
-                        "example-path-config",
+                        self.item_id,
                         "--no-check",
                         "--base",
                         "HEAD",

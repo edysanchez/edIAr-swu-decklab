@@ -812,6 +812,72 @@ class NewTransactionTests(unittest.TestCase):
         self.assertEqual(payload["status"], "not installed")
 
 
+class ExampleBacklogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.factory_dir = Path(self._tmp.name) / "factory"
+        self.factory_dir.mkdir()
+        self.item_id = f"example-item-{uuid.uuid4().hex[:8]}"
+        data = json.loads(EXAMPLE_BACKLOG.read_text(encoding="utf-8"))
+        data["items"][0]["id"] = self.item_id
+        self.example = self.factory_dir / "backlog.example.json"
+        self.example.write_text(json.dumps(data), encoding="utf-8")
+        self.before = self.example.read_bytes()
+        self.worktrees = Path(self._tmp.name) / "worktrees"
+        self.worktree = self.worktrees / self.item_id
+        self.branch = f"factory/{self.item_id}"
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_BACKLOG"] = str(self.example)
+        os.environ["FACTORY_CONTROL"] = CONTROL_WORKTREE
+        self.addCleanup(self._restore_env)
+        self._factory_dir_patch = mock.patch.object(
+            factory, "FACTORY_DIR", self.factory_dir
+        )
+        self._factory_dir_patch.start()
+        self.addCleanup(self._factory_dir_patch.stop)
+        self.addCleanup(self._cleanup)
+
+    def _restore_env(self) -> None:
+        for name, old in (
+            ("FACTORY_BACKLOG", self._old_backlog),
+            ("FACTORY_CONTROL", self._old_control),
+        ):
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+    def _cleanup(self) -> None:
+        if self.worktree.exists():
+            factory.run(
+                ["git", "worktree", "remove", "--force", str(self.worktree)],
+                cwd=factory.ROOT,
+            )
+            shutil.rmtree(self.worktree, ignore_errors=True)
+        factory.run(["git", "branch", "-D", self.branch], cwd=factory.ROOT)
+
+    def test_new_refuses_the_example_backlog(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = factory.main(
+                [
+                    "new",
+                    self.item_id,
+                    "--base",
+                    "HEAD",
+                    "--worktree-dir",
+                    str(self.worktrees),
+                ]
+            )
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("template", err.getvalue())
+        self.assertEqual(self.example.read_bytes(), self.before)
+        self.assertFalse(self.worktree.exists())
+        self.assertFalse(factory.branch_exists(self.branch))
+
+
 class StatusTests(unittest.TestCase):
     def test_status_json_reports_the_worktree(self) -> None:
         buf = io.StringIO()

@@ -639,6 +639,15 @@ def resolve_base(base: str, cwd: Path = ROOT) -> str:
     return proc.stdout.strip()
 
 
+def ensure_mutable_backlog() -> None:
+    example = (FACTORY_DIR / "backlog.example.json").resolve()
+    if backlog_path().resolve() == example:
+        raise FactoryError(
+            "factory/backlog.example.json is a template; "
+            "copy it to factory/backlog.json or set FACTORY_BACKLOG"
+        )
+
+
 def ensure_backlog_writable() -> None:
     path = backlog_path()
     if not path.parent.exists() or not os.access(path.parent, os.W_OK):
@@ -683,6 +692,7 @@ def rollback_new(
 
 def cmd_new(args: argparse.Namespace) -> int:
     ensure_control()
+    ensure_mutable_backlog()
     data = load_backlog()
     item = find_item(data, args.item)
     if item.get("status") != "ready":

@@ -59,9 +59,11 @@ python3 factory/factory.py packet example-path-config \
 # python3 factory/factory.py oracle
 ```
 
-Create an item worktree:
+Create an item worktree. The shipped example is read-only, so copy it once (the
+integration ships its own `factory/backlog.json`):
 
 ```bash
+cp factory/backlog.example.json factory/backlog.json
 python3 factory/factory.py new example-path-config --base origin/main
 ```
 
@@ -109,9 +111,10 @@ the resolved backlog. `check` and `status` can run from any worktree.
 ## Backlog
 
 The resolved backlog is the only queue. The core ships
-`factory/backlog.example.json`; the project integration adds
-`factory/backlog.json`; `FACTORY_BACKLOG` can point to a private file. Each item
-has:
+`factory/backlog.example.json` as a template; the project integration adds
+`factory/backlog.json`; `FACTORY_BACKLOG` can point to a private file. `new`
+refuses to write into the example: copy it or set `FACTORY_BACKLOG` first. Each
+item has:
 
 - `id` (a lowercase noun slug), `title`, `status`
   (`ready`, `doing`, `review`, `done`);
@@ -262,4 +265,4 @@ git branch -D factory/example-1
 ```
 
 If you ran `new`, restore the resolved backlog status (`git checkout --
-factory/backlog.json` in the integration, or edit the example in the core).
+factory/backlog.json`, or edit the copy you created).

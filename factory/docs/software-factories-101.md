@@ -243,7 +243,24 @@ gh pr create --base main --head factory/legality-parity \
 - Human review.
 - Human merge; **no auto-merge** for council, domain-sign-off or human-led work.
 
-### 4.10 Close and learn
+### 4.10 Command matrix
+
+| Command | Control worktree | Reads backlog | Writes | Exit codes |
+|---|---|---|---|---|
+| `list` | yes | yes | no | 0 / 3 |
+| `list --all` | yes | yes | no | 0 / 3 |
+| `show <id>` | yes | yes | no | 0 / 3 |
+| `new <id>` | yes | yes | branch, worktree, backlog | 0 / 3 |
+| `status` | no | no | no | 0 / 3 |
+| `check` | no | no | no | 0 / 1 / 2 / 3 |
+| `oracle` | yes | no | no | 0 / 1 / 2 / 3 |
+| `packet <id>` | yes | yes | optional file | 0 / 1 / 2 / 3 |
+
+`check` and `packet` are fail-closed: `SKIP` is `2` unless `--allow-skip` is
+explicit. `packet` adds the oracle to the gate for T3 items. `new` preflights
+and rolls back on failure.
+
+### 4.11 Close and learn
 
 After the merge:
 
@@ -456,7 +473,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
   `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 45 tooling tests and an 8-check verification bundle.
+- The core has 50 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit.
 - The SWU integration oracle is red for `legality-parity`; that is the expected
@@ -465,7 +482,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,063 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,078 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is not a workflow: it is a **synthetic fixture** to make the
   oracle PR-safe, then connect it to CI in advisory mode.

@@ -607,8 +607,8 @@ def branch_exists(branch: str) -> bool:
     raise FactoryError(proc.stderr.strip() or f"cannot check branch {branch}")
 
 
-def resolve_base(base: str) -> str:
-    proc = run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], cwd=ROOT)
+def resolve_base(base: str, cwd: Path = ROOT) -> str:
+    proc = run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], cwd=cwd)
     if proc.returncode != 0:
         raise FactoryError(proc.stderr.strip() or f"unknown base: {base}")
     return proc.stdout.strip()
@@ -812,6 +812,46 @@ def cmd_oracle(args: argparse.Namespace) -> int:
     return int(run_oracle_cases(cases, cwd, as_json=args.json))
 
 
+def oracle_status(
+    cwd: Path, item: dict[str, Any], requested: bool = True
+) -> dict[str, str]:
+    if not requested:
+        return {"status": "not requested", "detail": "verification skipped"}
+    if not item.get("oracle"):
+        return {
+            "status": "not run",
+            "detail": "no oracle cases declared for this item",
+        }
+    runner = FACTORY_DIR / "oracle.py"
+    cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
+    if not runner.exists() or not cases.exists():
+        return {"status": "not installed", "detail": "no oracle integration"}
+    if not (cwd / "data/swudb/cards_normalized.json").exists():
+        return {"status": "not run", "detail": "card data is missing"}
+    proc = run(
+        [sys.executable, str(runner), "--worktree", str(cwd), "--json"],
+        cwd=ROOT,
+    )
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return {"status": "error", "detail": "oracle returned non-JSON output"}
+    if payload.get("status") == "skip":
+        return {"status": "not run", "detail": str(payload.get("reason", ""))}
+    results = payload.get("results", [])
+    if not isinstance(results, list):
+        return {"status": "error", "detail": "oracle result is not a list"}
+    passed = sum(1 for result in results if result.get("status") == "PASS")
+    failed = sum(1 for result in results if result.get("status") == "FAIL")
+    errors = sum(1 for result in results if result.get("status") == "ERROR")
+    detail = f"{passed} passed, {failed} failed, {errors} errors"
+    if errors:
+        return {"status": "error", "detail": detail}
+    if failed:
+        return {"status": "fail", "detail": detail}
+    return {"status": "pass", "detail": detail}
+
+
 def cmd_packet(args: argparse.Namespace) -> int:
     ensure_control()
     data = load_backlog()
@@ -825,15 +865,47 @@ def cmd_packet(args: argparse.Namespace) -> int:
     else:
         gate_code, _ = gate_result(checks, allow_skip=args.allow_skip)
         gate_line = f"Gate: {gate_summary(checks, allow_skip=args.allow_skip)}"
+
+    oracle = oracle_status(
+        cwd,
+        item,
+        requested=not args.no_check and not args.no_oracle,
+    )
+    if not args.no_check and item.get("risk") == "T3":
+        if oracle["status"] == "error":
+            gate_code = EXIT_ERROR
+        elif oracle["status"] == "fail" and gate_code in (EXIT_PASS, EXIT_NOT_RUN):
+            gate_code = EXIT_FAIL
+        elif (
+            oracle["status"] in {"not run", "not installed"}
+            and gate_code == EXIT_PASS
+            and not args.allow_skip
+        ):
+            gate_code = EXIT_NOT_RUN
+
+    base_ref = args.base
+    base_sha = resolve_base(base_ref, cwd)
+    branch = git_output(["branch", "--show-current"], cwd) or "(detached)"
+    head = git_output(["rev-parse", "HEAD"], cwd) or "unknown"
+    merge_base = git_output(["merge-base", base_ref, "HEAD"], cwd) or "unknown"
+    commits = git_output(["log", "--oneline", f"{base_ref}..HEAD"], cwd) or "(no commits)"
+    committed = (
+        git_output(["diff", "--stat", f"{base_ref}...HEAD"], cwd)
+        or "(no committed diff)"
+    )
     status = git_output(["status", "--short"], cwd)
-    diffstat = git_output(["diff", "--stat", "HEAD"], cwd)
-    if status is None or diffstat is None:
-        raise FactoryError(f"git status/diff failed in {cwd}")
+    uncommitted = git_output(["diff", "--stat", "HEAD"], cwd) or "(no uncommitted diff)"
+    if status is None:
+        raise FactoryError(f"git status failed in {cwd}")
 
     lines = [
         f"# Review packet — {item['id']}",
         "",
         f"- Backlog: `{backlog_path()}`",
+        f"- Branch: `{branch}`",
+        f"- HEAD: `{head}`",
+        f"- Base: `{base_ref}` @ `{base_sha[:12]}`",
+        f"- Merge base: `{merge_base[:12]}`",
         "",
         render_item(item),
         "",
@@ -861,6 +933,19 @@ def cmd_packet(args: argparse.Namespace) -> int:
     lines += [
         "",
         gate_line,
+        f"Oracle: {oracle['status']} — {oracle['detail']}",
+        "",
+        "## Commits",
+        "",
+        "```text",
+        commits,
+        "```",
+        "",
+        "## Committed diff",
+        "",
+        "```text",
+        committed,
+        "```",
         "",
         "## Working tree",
         "",
@@ -868,10 +953,10 @@ def cmd_packet(args: argparse.Namespace) -> int:
         status or "(clean)",
         "```",
         "",
-        "### Diff stat",
+        "### Uncommitted diff",
         "",
         "```text",
-        diffstat or "(no diff against HEAD)",
+        uncommitted,
         "```",
         "",
         "## Human gates",
@@ -948,8 +1033,10 @@ def build_parser() -> argparse.ArgumentParser:
     packet = sub.add_parser("packet", help="build a review packet")
     packet.add_argument("item")
     packet.add_argument("--worktree")
+    packet.add_argument("--base", default="origin/main", help="base revision for evidence")
     packet.add_argument("--out", help="write the packet to a file")
     packet.add_argument("--no-check", action="store_true", help="skip verification")
+    packet.add_argument("--no-oracle", action="store_true", help="skip the oracle")
     packet.add_argument(
         "--allow-skip",
         action="store_true",

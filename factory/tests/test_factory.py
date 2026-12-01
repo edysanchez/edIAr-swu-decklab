@@ -123,6 +123,118 @@ class CliGateTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("NOT RUN", buf.getvalue())
 
+    def test_packet_includes_revision_evidence(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(
+                [
+                    "packet",
+                    "example-path-config",
+                    "--no-check",
+                    "--base",
+                    "HEAD~1",
+                ]
+            )
+        self.assertEqual(code, 0)
+        text = buf.getvalue()
+        for field in (
+            "Branch:",
+            "HEAD:",
+            "Base:",
+            "Merge base:",
+            "## Commits",
+            "## Committed diff",
+            "Oracle:",
+        ):
+            self.assertIn(field, text)
+
+    def test_packet_bad_base_returns_error(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = factory.main(
+                [
+                    "packet",
+                    "example-path-config",
+                    "--no-check",
+                    "--base",
+                    "no-such-base",
+                ]
+            )
+        self.assertEqual(code, factory.EXIT_ERROR)
+
+    def test_oracle_status_not_installed_without_cases(self) -> None:
+        item = make_item("t3-item", risk="T3", oracle=["case"])
+        with mock.patch.dict(
+            os.environ, {"FACTORY_ORACLE_CASES": "/no/such/cases.json"}
+        ):
+            status = factory.oracle_status(FACTORY_DIR.parent, item)
+        self.assertEqual(status["status"], "not installed")
+
+    def test_packet_t3_without_oracle_is_not_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "backlog.json"
+            path.write_text(
+                json.dumps(
+                    make_backlog(make_item("rules-item", risk="T3", oracle=[]))
+                ),
+                encoding="utf-8",
+            )
+            old = os.environ.get("FACTORY_BACKLOG")
+            os.environ["FACTORY_BACKLOG"] = str(path)
+            try:
+                with mock.patch.object(
+                    factory,
+                    "collect_checks",
+                    return_value=[make_check("tests", "PASS")],
+                ):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        code = factory.main(
+                            ["packet", "rules-item", "--base", "HEAD~1"]
+                        )
+            finally:
+                if old is None:
+                    os.environ.pop("FACTORY_BACKLOG", None)
+                else:
+                    os.environ["FACTORY_BACKLOG"] = old
+        self.assertEqual(code, 2)
+        self.assertIn("Oracle: not run", buf.getvalue())
+
+    def test_packet_t3_oracle_fail_returns_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "backlog.json"
+            path.write_text(
+                json.dumps(
+                    make_backlog(
+                        make_item("rules-item", risk="T3", oracle=["case"])
+                    )
+                ),
+                encoding="utf-8",
+            )
+            old = os.environ.get("FACTORY_BACKLOG")
+            os.environ["FACTORY_BACKLOG"] = str(path)
+            try:
+                with mock.patch.object(
+                    factory,
+                    "collect_checks",
+                    return_value=[make_check("tests", "PASS")],
+                ), mock.patch.object(
+                    factory,
+                    "oracle_status",
+                    return_value={"status": "fail", "detail": "1 failed"},
+                ):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        code = factory.main(
+                            ["packet", "rules-item", "--base", "HEAD~1"]
+                        )
+            finally:
+                if old is None:
+                    os.environ.pop("FACTORY_BACKLOG", None)
+                else:
+                    os.environ["FACTORY_BACKLOG"] = old
+        self.assertEqual(code, 1)
+        self.assertIn("Oracle: fail", buf.getvalue())
+
 
 class ControlWorktreeTests(unittest.TestCase):
     def setUp(self) -> None:

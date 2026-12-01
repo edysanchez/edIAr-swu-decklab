@@ -203,13 +203,17 @@ python3 <control>/factory/factory.py packet legality-parity \
 The packet contains:
 
 - scope and acceptance;
-- check table;
+- branch, HEAD, base and merge-base;
+- commits and committed diff (`base...HEAD`);
+- uncommitted status and diff;
+- check table with PASS/FAIL/SKIP;
+- oracle status (`pass`, `fail`, `not run`, `not installed`, `not requested`);
 - failure output;
-- `git status` and diff stat;
-- human gates;
-- council triggers.
+- human gates and council triggers.
 
-It is the PR body or the evidence for the reviewer.
+Use `--base <ref>` to choose the base (default `origin/main`) and `--no-oracle`
+to skip the domain gate explicitly. It is the PR body or the evidence for the
+reviewer.
 
 ### 4.8 Council
 
@@ -452,7 +456,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
   `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 40 tooling tests and an 8-check verification bundle.
+- The core has 45 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit.
 - The SWU integration oracle is red for `legality-parity`; that is the expected
@@ -461,7 +465,7 @@ The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 976 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,063 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is not a workflow: it is a **synthetic fixture** to make the
   oracle PR-safe, then connect it to CI in advisory mode.

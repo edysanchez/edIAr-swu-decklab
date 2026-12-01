@@ -77,6 +77,16 @@ class GateTests(unittest.TestCase):
 
 
 class CliGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._old_backlog = os.environ.get("FACTORY_BACKLOG")
+        os.environ["FACTORY_BACKLOG"] = str(EXAMPLE_BACKLOG)
+
+    def tearDown(self) -> None:
+        if self._old_backlog is None:
+            os.environ.pop("FACTORY_BACKLOG", None)
+        else:
+            os.environ["FACTORY_BACKLOG"] = self._old_backlog
+
     def test_check_json_includes_summary(self) -> None:
         checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
         with mock.patch.object(factory, "collect_checks", return_value=checks):

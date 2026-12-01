@@ -790,25 +790,33 @@ def cmd_check(args: argparse.Namespace) -> int:
     return code
 
 
+def oracle_unavailable(message: str, as_json: bool) -> int:
+    if as_json:
+        print(json.dumps({"status": "not installed", "reason": message}))
+    else:
+        print(message)
+    return EXIT_NOT_RUN
+
+
 def cmd_oracle(args: argparse.Namespace) -> int:
     ensure_control()
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
     cases = Path(os.environ.get("FACTORY_ORACLE_CASES", ORACLE_CASES))
     if not cases.exists():
-        print(
+        return oracle_unavailable(
             "No oracle integration installed. "
-            "Set FACTORY_ORACLE_CASES and add the project-specific runner."
+            "Set FACTORY_ORACLE_CASES and add the project-specific runner.",
+            args.json,
         )
-        return 2
     try:
         from oracle import run_oracle_cases  # type: ignore[import-not-found]
-    except ImportError:
-        print(
-            "No oracle runner installed. "
-            "The project integration adds oracle.py and its cases."
+    except ImportError as exc:
+        return oracle_unavailable(
+            f"No oracle runner installed: {exc}. "
+            "The project integration adds oracle.py and its cases.",
+            args.json,
         )
-        return 2
     return int(run_oracle_cases(cases, cwd, as_json=args.json))
 
 

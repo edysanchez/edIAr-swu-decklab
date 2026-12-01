@@ -412,6 +412,69 @@ class NewTransactionTests(unittest.TestCase):
         self.assertEqual(self.item()["status"], "ready")
 
 
+    def test_check_allow_skip_returns_zero(self) -> None:
+        checks = [make_check("tests", "PASS"), make_check("ruff", "SKIP")]
+        with mock.patch.object(factory, "collect_checks", return_value=checks):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["check", "--allow-skip", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["summary"]["status"], "PASS WITH WAIVER")
+
+    def test_packet_out_writes_a_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "packet.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = factory.main(
+                    [
+                        "packet",
+                        "example-path-config",
+                        "--no-check",
+                        "--base",
+                        "HEAD",
+                        "--out",
+                        str(out),
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertTrue(out.exists())
+            self.assertIn("Review packet", out.read_text(encoding="utf-8"))
+
+    def test_oracle_json_without_cases(self) -> None:
+        with mock.patch.dict(
+            os.environ, {"FACTORY_ORACLE_CASES": "/no/such/cases.json"}
+        ):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(
+                    ["oracle", "--json", "--worktree", str(FACTORY_DIR.parent)]
+                )
+        self.assertEqual(code, 2)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["status"], "not installed")
+
+
+class StatusTests(unittest.TestCase):
+    def test_status_json_reports_the_worktree(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(["status", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertTrue(payload["branch"])
+        self.assertIn("behind_origin_main", payload)
+        self.assertIn("data", payload)
+
+    def test_status_rejects_non_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = factory.main(["status", "--worktree", tmp])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("not a git worktree", err.getvalue())
+
+
 class BacklogTests(unittest.TestCase):
     def setUp(self) -> None:
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")

@@ -384,11 +384,18 @@ def run_check(
     output = (proc.stdout + "\n" + proc.stderr).strip()
     detail = f"exit {proc.returncode}"
     skipped = re.search(r"skipped=(\d+)", output)
-    if skipped and skipped.group(1) != "0":
-        detail += f", {skipped.group(1)} skipped"
+    skipped_count = int(skipped.group(1)) if skipped else 0
+    if skipped_count:
+        detail += f", {skipped_count} skipped"
+    if proc.returncode != 0:
+        status = "FAIL"
+    elif skipped_count:
+        status = "SKIP"
+    else:
+        status = "PASS"
     return {
         "name": name,
-        "status": "PASS" if proc.returncode == 0 else "FAIL",
+        "status": status,
         "detail": detail,
         "output": output,
     }

@@ -79,6 +79,65 @@ class GateTests(unittest.TestCase):
         )
 
 
+SKIP_TEST = (
+    "import unittest\n"
+    "class T(unittest.TestCase):\n"
+    "    @unittest.skip('no data')\n"
+    "    def test_skip(self):\n"
+    "        pass\n"
+    "unittest.main()\n"
+)
+FAIL_TEST = (
+    "import unittest\n"
+    "class T(unittest.TestCase):\n"
+    "    def test_fail(self):\n"
+    "        self.fail('boom')\n"
+    "unittest.main()\n"
+)
+
+
+class RunCheckTests(unittest.TestCase):
+    def test_passing_command_is_pass(self) -> None:
+        result = factory.run_check(
+            "tests", [sys.executable, "-c", "print('ok')"], factory.ROOT
+        )
+        self.assertEqual(result["status"], "PASS")
+
+    def test_skipped_test_is_skip(self) -> None:
+        result = factory.run_check(
+            "tests", [sys.executable, "-c", SKIP_TEST], factory.ROOT
+        )
+        self.assertEqual(result["status"], "SKIP")
+        self.assertIn("1 skipped", result["detail"])
+
+    def test_failing_test_is_fail(self) -> None:
+        result = factory.run_check(
+            "tests", [sys.executable, "-c", FAIL_TEST], factory.ROOT
+        )
+        self.assertEqual(result["status"], "FAIL")
+
+    def test_check_with_skipped_tests_is_not_run(self) -> None:
+        checks = [factory.run_check("tests", [sys.executable, "-c", SKIP_TEST], factory.ROOT)]
+        with mock.patch.object(factory, "collect_checks", return_value=checks):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["check", "--json"])
+        self.assertEqual(code, factory.EXIT_NOT_RUN)
+        summary = json.loads(buf.getvalue())["summary"]
+        self.assertEqual(summary["status"], "NOT RUN")
+        self.assertEqual(summary["skipped"], 1)
+
+    def test_check_with_skipped_tests_and_waiver_is_green(self) -> None:
+        checks = [factory.run_check("tests", [sys.executable, "-c", SKIP_TEST], factory.ROOT)]
+        with mock.patch.object(factory, "collect_checks", return_value=checks):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = factory.main(["check", "--allow-skip", "--json"])
+        self.assertEqual(code, factory.EXIT_PASS)
+        summary = json.loads(buf.getvalue())["summary"]
+        self.assertEqual(summary["status"], "PASS WITH WAIVER")
+
+
 class OracleSummaryTests(unittest.TestCase):
     def test_empty_results_is_not_run(self) -> None:
         summary = factory.oracle_summary({"results": []})

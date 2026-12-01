@@ -146,7 +146,8 @@ allows:
 | `mypy-factory` | `python3 -m mypy factory/factory.py` if available |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
 
-If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. By default
+If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
+that exits `0` but reports skipped tests is also `SKIP`, not `PASS`. By default
 `check` and `packet` exit `2` (NOT RUN) when any check is a `SKIP`; use
 `--allow-skip` to accept the waiver explicitly. The waiver covers skipped
 checks only: `packet --no-check` is `2`, `--no-oracle` on an item with declared

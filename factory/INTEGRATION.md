@@ -11,8 +11,8 @@ This layer adds the project-specific parts on top of the factory core:
   `unit-in-leader-slot`.
 - `factory/tests/test_oracle.py` — tests for the oracle mutations.
 
-The core README and the 101 guide are unchanged. Run the loop from the control
-worktree:
+The core README and the 101 guide describe the core; this layer adds the SWU
+files on top. Run the loop from the control worktree:
 
 ```bash
 python3 factory/factory.py list

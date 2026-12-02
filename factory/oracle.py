@@ -10,6 +10,7 @@ expected values from the implementation.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import subprocess
 import sys
@@ -53,8 +54,16 @@ def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, 
             deck["leader"] = {"id": str(entries[0]["id"]), "count": 1}
     elif kind == "leader_in_sideboard":
         leader = _find_entry(deck, "Leader")
-        deck["mainDeck"].remove(leader)
-        deck.setdefault("sideboard", []).append(leader)
+        sideboard = deck.setdefault("sideboard", [])
+        sideboard.append(copy.deepcopy(leader))
+        total = sum(int(entry.get("count", 1)) for entry in sideboard)
+        if total > 10:
+            for entry in sideboard:
+                if int(entry.get("count", 1)) > 1:
+                    entry["count"] = int(entry["count"]) - 1
+                    break
+            else:
+                raise ValueError("cannot keep the sideboard within 10 cards")
     elif kind == "add_secondleader":
         deck["secondleader"] = {"id": mutation.get("value", "ASH_011")}
     else:
@@ -179,8 +188,14 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
             if result.get("error"):
                 print(f"  error: {result['error']}")
 
-    if any(result["status"] == "ERROR" for result in results):
+    return results_exit_code(results)
+
+
+def results_exit_code(results: list[dict[str, Any]]) -> int:
+    if not results:
         return 2
+    if any(result["status"] == "ERROR" for result in results):
+        return 3
     if any(result["status"] == "FAIL" for result in results):
         return 1
     return 0

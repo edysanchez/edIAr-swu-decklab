@@ -41,10 +41,16 @@ def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, 
         leader = _find_entry(deck, "Leader")
         leader["count"] = int(mutation["value"])
     elif kind == "unit_in_leader_slot":
-        leader = _find_entry(deck, "Leader")
-        unit = _find_entry(deck, "Unit")
-        leader["card"] = unit["card"]
-        leader["count"] = 1
+        if "mainDeck" in deck:
+            leader = _find_entry(deck, "Leader")
+            unit = _find_entry(deck, "Unit")
+            leader["card"] = unit["card"]
+            leader["count"] = 1
+        else:
+            entries = deck.get("deck") or []
+            if not entries:
+                raise ValueError("fixture has no deck entry for the leader slot")
+            deck["leader"] = {"id": str(entries[0]["id"]), "count": 1}
     elif kind == "leader_in_sideboard":
         leader = _find_entry(deck, "Leader")
         deck["mainDeck"].remove(leader)
@@ -104,9 +110,13 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
         return 2
 
     payload = json.loads(cases_path.read_text(encoding="utf-8"))
-    fixture = root / payload["fixture"]
+    default_fixture = payload["fixture"]
     results: list[dict[str, Any]] = []
     for case in payload["cases"]:
+        raw_fixture = case.get("fixture", default_fixture)
+        fixture = root / raw_fixture
+        if not fixture.exists():
+            fixture = cases_path.parent / raw_fixture
         deck = json.loads(fixture.read_text(encoding="utf-8"))
         apply_mutation(deck, case["mutation"])
         with tempfile.TemporaryDirectory(prefix="factory-oracle-") as tmp:

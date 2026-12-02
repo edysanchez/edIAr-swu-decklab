@@ -99,7 +99,7 @@
     {
       "id": "legality-parity",
       "title": "validate_deck and swu_analyze disagree on leader/base structure",
-      "status": "ready",
+      "status": "review",
       "priority": "now",
       "risk": "T3",
       "data_touch": false,
@@ -140,7 +140,7 @@
     {
       "id": "factory-docs",
       "title": "Publish the factory contract and the tracked backlog",
-      "status": "review",
+      "status": "done",
       "priority": "later",
       "risk": "T0",
       "data_touch": false,

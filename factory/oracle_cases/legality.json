@@ -13,7 +13,7 @@
         "validate.valid": false,
         "analyze.legality.ok": false
       },
-      "source": "docs/rules.md: exactly one leader"
+      "source": "docs/rules.md §Deck structure: exactly one leader"
     },
     {
       "id": "unit-in-leader-slot",
@@ -25,7 +25,8 @@
         "validate.valid": false,
         "analyze.legality.ok": false
       },
-      "source": "docs/rules.md: the leader slot contains the leader"
+      "source": "docs/rules.md §Deck structure: exactly one leader; the leader slot contains a Leader card",
+      "fixture": "deck_swudb.json"
     },
     {
       "id": "leader-in-sideboard",
@@ -37,7 +38,7 @@
         "validate.valid": false,
         "analyze.legality.ok": false
       },
-      "source": "docs/rules.md: one leader in the leader zone"
+      "source": "docs/rules.md §Deck structure: leaders and bases cannot be in the sideboard"
     },
     {
       "id": "secondleader",
@@ -50,7 +51,7 @@
         "validate.valid": false,
         "analyze.legality.ok": false
       },
-      "source": "docs/rules.md and docs/data-sources.md: secondleader is not Premier"
+      "source": "docs/rules.md §Deck structure: exactly one leader; docs/data-sources.md: secondleader is a SWUDB field"
     }
   ]
 }

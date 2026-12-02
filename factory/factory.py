@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+from datetime import datetime, timezone
 import fcntl
 import importlib.util
 import json
@@ -97,6 +98,11 @@ def backlog_path() -> Path:
 def backlog_target() -> Path:
     """Resolve the queue target once, so aliases share one lock and one file."""
     return backlog_path().resolve()
+
+
+def metrics_path() -> Path:
+    env = os.environ.get("FACTORY_METRICS")
+    return Path(env).expanduser() if env else FACTORY_DIR / "metrics.log"
 
 
 def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
@@ -703,6 +709,23 @@ def branch_exists(branch: str) -> bool:
     raise FactoryError(proc.stderr.strip() or f"cannot check branch {branch}")
 
 
+def worktree_for_branch(branch: str) -> Path | None:
+    proc = run(["git", "worktree", "list", "--porcelain"], cwd=ROOT)
+    if proc.returncode != 0:
+        raise FactoryError(proc.stderr.strip() or "cannot list worktrees")
+    current: dict[str, str] = {}
+    for line in [*proc.stdout.splitlines(), ""]:
+        if line.startswith("worktree "):
+            current["worktree"] = line.split(" ", 1)[1]
+        elif line.startswith("branch refs/heads/"):
+            current["branch"] = line.split("refs/heads/", 1)[1]
+        elif not line.strip():
+            if current.get("branch") == branch and current.get("worktree"):
+                return Path(current["worktree"])
+            current = {}
+    return None
+
+
 def resolve_base(base: str, cwd: Path = ROOT) -> str:
     proc = run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], cwd=cwd)
     if proc.returncode != 0:
@@ -876,6 +899,138 @@ def _cmd_new_locked(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_review(args: argparse.Namespace) -> int:
+    ensure_control()
+    with backlog_lock():
+        data = load_backlog()
+        item = find_item(data, args.item)
+        if item.get("status") != "doing":
+            raise FactoryError(
+                f"{item['id']} is {item.get('status')!r}, not 'doing'"
+            )
+        item["status"] = "review"
+        save_backlog(data)
+    try:
+        target = str(packet_worktree(item, None))
+    except FactoryError:
+        target = "<item worktree>"
+    print(f"{item['id']}: doing -> review")
+    print(
+        "Next: "
+        f"{sys.executable} {ROOT / 'factory' / 'factory.py'} packet "
+        f"{item['id']} --worktree {target}"
+    )
+    return 0
+
+
+def cmd_done(args: argparse.Namespace) -> int:
+    ensure_control()
+    with backlog_lock():
+        data = load_backlog()
+        item = find_item(data, args.item)
+        if item.get("status") != "review":
+            raise FactoryError(
+                f"{item['id']} is {item.get('status')!r}, not 'review'"
+            )
+        branch = f"factory/{item['id'].lower()}"
+        worktree = (
+            Path(args.worktree).expanduser().resolve()
+            if args.worktree
+            else worktree_for_branch(branch)
+        )
+        if worktree is not None and worktree.resolve() == ROOT.resolve():
+            raise FactoryError("refusing to remove the control worktree")
+        if worktree is not None and worktree.exists():
+            proc = run(
+                ["git", "worktree", "remove", "--force", str(worktree)],
+                cwd=ROOT,
+            )
+            if proc.returncode != 0 and worktree.exists():
+                raise FactoryError(
+                    proc.stderr.strip() or f"cannot remove worktree {worktree}"
+                )
+        if branch_exists(branch):
+            proc = run(["git", "branch", "-D", branch], cwd=ROOT)
+            if proc.returncode != 0:
+                raise FactoryError(
+                    proc.stderr.strip() or f"cannot delete branch {branch}"
+                )
+        item["status"] = "done"
+        save_backlog(data)
+        today = datetime.now(timezone.utc).date().isoformat()
+        line = (
+            f"{today} | {item['id']} | {item.get('risk', '?')} | "
+            "? | ? | ? | ? | ? | ?"
+        )
+        metrics = metrics_path()
+        metrics.parent.mkdir(parents=True, exist_ok=True)
+        with metrics.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    print(f"{item['id']}: review -> done")
+    print(f"Metrics: {line}")
+    return 0
+
+
+def cmd_prove_red(args: argparse.Namespace) -> int:
+    ensure_control()
+    branch = f"factory/{args.item.lower()}"
+    worktree = (
+        Path(args.worktree).expanduser().resolve()
+        if args.worktree
+        else worktree_for_branch(branch)
+    )
+    if worktree is None or not worktree.is_dir():
+        raise FactoryError(f"no worktree for {args.item}; pass --worktree")
+    test_path = Path(args.test)
+    if test_path.is_absolute() or ".." in test_path.parts:
+        raise FactoryError("--test must be a relative path inside the item worktree")
+    source = worktree / test_path
+    if not source.is_file():
+        raise FactoryError(f"test not found: {source}")
+    base_sha = resolve_base(args.base, ROOT)
+    tmp = Path(tempfile.mkdtemp(prefix="factory-red-"))
+    temp_worktree = tmp / "worktree"
+    try:
+        proc = run(
+            ["git", "worktree", "add", "--detach", str(temp_worktree), base_sha],
+            cwd=ROOT,
+        )
+        if proc.returncode != 0:
+            raise FactoryError(
+                proc.stderr.strip() or "cannot create the base worktree"
+            )
+        target = temp_worktree / test_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        data_source = ROOT / "data"
+        if data_source.exists():
+            (temp_worktree / "data").symlink_to(
+                data_source, target_is_directory=True
+            )
+            ignore_data_link(temp_worktree)
+        result = run([sys.executable, str(target)], cwd=temp_worktree)
+        output = (result.stdout + "\n" + result.stderr).strip()
+        if output:
+            print(output)
+        if result.returncode == 0:
+            print(
+                f"FAIL: {test_path} passes on base {base_sha[:12]}",
+                file=sys.stderr,
+            )
+            return EXIT_FAIL
+        print(f"RED on base {base_sha[:12]}: {test_path}")
+        return EXIT_PASS
+    finally:
+        if temp_worktree.exists():
+            proc = run(
+                ["git", "worktree", "remove", "--force", str(temp_worktree)],
+                cwd=ROOT,
+            )
+            if proc.returncode != 0 and temp_worktree.exists():
+                shutil.rmtree(temp_worktree, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     cwd = resolve_worktree(args.worktree)
     require_worktree(cwd)
@@ -943,6 +1098,22 @@ def cmd_check(args: argparse.Namespace) -> int:
 def oracle_cases_path() -> Path:
     env = os.environ.get("FACTORY_ORACLE_CASES")
     return Path(env).expanduser() if env else ORACLE_CASES
+
+
+def oracle_cases_meta(cases: Path) -> tuple[set[str], str] | None:
+    try:
+        data = json.loads(cases.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw_cases = data.get("cases", [])
+    ids = {
+        str(case["id"])
+        for case in raw_cases
+        if isinstance(case, dict) and case.get("id")
+    }
+    return ids, str(data.get("frozen_by", ""))
 
 
 def oracle_unavailable(message: str, as_json: bool) -> int:
@@ -1054,7 +1225,10 @@ def cmd_oracle(args: argparse.Namespace) -> int:
 
 
 def oracle_status(
-    cwd: Path, item: dict[str, Any], requested: bool = True
+    cwd: Path,
+    item: dict[str, Any],
+    requested: bool = True,
+    allow_unfrozen: bool = False,
 ) -> dict[str, str]:
     if not requested:
         return {"status": "not requested", "detail": "verification skipped"}
@@ -1067,6 +1241,17 @@ def oracle_status(
     cases = oracle_cases_path()
     if not runner.exists() or not cases.exists():
         return {"status": "not installed", "detail": "no oracle integration"}
+    meta = oracle_cases_meta(cases)
+    if meta is None:
+        return {"status": "error", "detail": "cannot read the oracle cases"}
+    available, frozen_by = meta
+    declared = {str(case) for case in item.get("oracle", [])}
+    missing = sorted(declared - available)
+    if missing:
+        return {
+            "status": "error",
+            "detail": f"oracle cases missing: {', '.join(missing)}",
+        }
     proc = run(
         [
             sys.executable,
@@ -1092,6 +1277,20 @@ def oracle_status(
             "status": "error",
             "detail": f"oracle exited {proc.returncode} but reported pass",
         }
+    frozen = bool(frozen_by) and not frozen_by.lower().startswith("proposed")
+    if (
+        summary["status"] == "pass"
+        and item.get("risk") == "T3"
+        and not frozen
+        and not allow_unfrozen
+    ):
+        return {
+            "status": "not run",
+            "detail": (
+                "oracle is not frozen "
+                f"(frozen_by: {frozen_by or 'missing'})"
+            ),
+        }
     return summary
 
 
@@ -1116,6 +1315,7 @@ def cmd_packet(args: argparse.Namespace) -> int:
         cwd,
         item,
         requested=not args.no_check and not args.no_oracle,
+        allow_unfrozen=args.allow_unfrozen,
     )
     if not args.no_check:
         if oracle["status"] == "error":
@@ -1287,6 +1487,26 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--force", action="store_true", help="ignore the WIP limit")
     new.set_defaults(func=cmd_new)
 
+    review = sub.add_parser("review", help="move a doing item to review")
+    review.add_argument("item")
+    review.set_defaults(func=cmd_review)
+
+    done = sub.add_parser("done", help="close a reviewed item and record metrics")
+    done.add_argument("item")
+    done.add_argument("--worktree")
+    done.set_defaults(func=cmd_done)
+
+    prove = sub.add_parser(
+        "prove-red", help="prove a test fails on the base revision"
+    )
+    prove.add_argument("item")
+    prove.add_argument(
+        "--test", required=True, help="test path relative to the item worktree"
+    )
+    prove.add_argument("--base", default="origin/main")
+    prove.add_argument("--worktree")
+    prove.set_defaults(func=cmd_prove_red)
+
     status = sub.add_parser("status", help="show worktree state")
     status.add_argument("--worktree")
     status.add_argument("--json", action="store_true")
@@ -1319,6 +1539,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-skip",
         action="store_true",
         help="exit 0 when the only non-pass results are SKIPs",
+    )
+    packet.add_argument(
+        "--allow-unfrozen",
+        action="store_true",
+        help="accept a T3 oracle whose frozen_by is still a proposal",
     )
     packet.set_defaults(func=cmd_packet)
     return parser

@@ -11,6 +11,8 @@ skills/data
 
 # Factory backlog lock, held while `new` mutates the queue.
 .factory-backlog.lock
+# Local metrics recorded by `factory done`.
+factory/metrics.log
 
 # Python
 __pycache__/

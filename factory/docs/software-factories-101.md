@@ -218,7 +218,14 @@ And confirm it is red:
 ```bash
 python3 <control>/factory/factory.py check --worktree /tmp/opencode/factory-worktrees/legality-parity
 python3 <control>/factory/factory.py oracle --worktree /tmp/opencode/factory-worktrees/legality-parity
+python3 <control>/factory/factory.py prove-red legality-parity \
+  --base origin/main --test skills/swu-review/tests/test_legality_parity.py
 ```
+
+`prove-red` copies the test to a temporary worktree at the base and runs it.
+Exit `0` means the test failed on base (good); exit `1` means it passed on base
+and does not reproduce the bug. The test must import only code that exists on
+the base.
 
 If everything is already green, you have not written the right test.
 
@@ -284,6 +291,9 @@ The gate is fail-closed:
 - `--no-oracle` is `2` when the item declares oracle cases or is T3.
 - `--allow-skip` waives `SKIP` checks, never the oracle.
 - A red oracle is `1` for every item, not only T3; an oracle `error` is `3`.
+- For T3, a passing oracle is `2` (NOT RUN) while `frozen_by` is still a
+  `proposed...` marker. `--allow-unfrozen` waives that check explicitly.
+- A case ID declared by the item but missing from the cases file is `3`.
 - Without `--worktree`, the packet resolves `$FACTORY_WORKTREES/<id>` and
   exits `3` if it is missing. It never falls back to the control worktree.
 - A branch other than `factory/<id>` is stamped `NOT THE ITEM WORKTREE` and
@@ -326,6 +336,9 @@ gh pr create --base main --head factory/legality-parity \
 | `list --all` | yes | yes | no | 0 / 3 |
 | `show <id>` | yes | yes | no | 0 / 3 |
 | `new <id>` | yes | yes | branch, worktree, data link, backlog (not the example) | 0 / 3 |
+| `review <id>` | yes | yes | backlog status (optional packet) | 0 / 3 |
+| `done <id>` | yes | yes | worktree, branch, backlog, metrics | 0 / 3 |
+| `prove-red <id>` | yes | no | temporary base worktree | 0 / 1 / 3 |
 | `status` | no | no | no | 0 / 3 |
 | `check` | no | no | no | 0 / 1 / 2 / 3 |
 | `oracle` | yes | no | no | 0 / 1 / 2 / 3 |
@@ -335,26 +348,35 @@ gh pr create --base main --head factory/legality-parity \
 explicit. `packet` adds the oracle to the gate for every item that declares
 cases, and T3 items must have one; `--no-check`, `--no-oracle` on those items,
 and a red oracle are never green. `new` preflights and rolls back on failure.
+`review` moves `doing -> review`; `done` moves `review -> done`, removes the
+worktree and branch, and records a metrics line. `prove-red` exits `0` when the
+test is red on the base and `1` when it passes there.
 
 ### 4.11 Close and learn
+
+Before the review packet:
+
+```bash
+python3 <control>/factory/factory.py review legality-parity
+# or generate the packet in the temp directory:
+python3 <control>/factory/factory.py review legality-parity --packet
+```
 
 After the merge:
 
 ```bash
-git worktree remove /tmp/opencode/factory-worktrees/legality-parity
-git branch -d factory/legality-parity
+python3 <control>/factory/factory.py done legality-parity
 ```
 
-- Mark the item `done` in the backlog (manual today; the next increment would be
-  a `done` command).
-- Add one metrics line:
+`done` removes the worktree and branch, marks the item `done`, and appends one
+metrics line. Fill the review columns by hand:
 
 ```text
-2026-11-26 | legality-parity | domain sign-off | 2d | 25min | yes | 1 | 0 | ...
+date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
 ```
 
-- If a defect escaped, create a new item and add the missing case to the
-  oracle. Do not rewrite the expected value to hide it.
+If a defect escaped, create a new item and add the missing case to the oracle.
+Do not rewrite the expected value to hide it.
 
 ## 5. The quality gates
 
@@ -561,7 +583,7 @@ _Status as of 2026-12-01; branch names and counts drift._
   `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 114 tooling tests and an 8-check verification bundle.
+- The core has 127 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.
@@ -571,7 +593,7 @@ _Status as of 2026-12-01; branch names and counts drift._
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,341 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,587 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is the **P0-2 pilot** (manual or shadow-run). After that, a
   **synthetic fixture** makes the oracle PR-safe, then CI in advisory mode.

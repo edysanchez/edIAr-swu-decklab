@@ -30,10 +30,11 @@ tracked backlog
   -> implementation
   -> check bundle
   -> adversarial oracle
+  -> factory review (doing -> review)
   -> review packet
   -> required CI
   -> human merge
-  -> one metrics line
+  -> factory done (cleanup + metrics)
 ```
 
 WIP is one. A council runs only on a trigger: legality, rules, schema,
@@ -58,8 +59,11 @@ python3 factory/factory.py check --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
 python3 factory/factory.py packet example-path-config --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
+python3 factory/factory.py review example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
+# After the merge:
+# python3 factory/factory.py done example-path-config
 ```
 
 Create an item worktree. The shipped example is read-only, so copy it once (the
@@ -88,10 +92,36 @@ rolls back the worktree, branch, data link and queue status.
 `new` holds `.factory-backlog.lock` next to the resolved backlog. A second
 `new` waits for it; do not call `new` recursively from a hook.
 
+## Workflow commands
+
+```bash
+# doing -> review; prints the exact packet command
+python3 factory/factory.py review <id>
+
+# doing -> review and generate the packet in the temp directory
+python3 factory/factory.py review <id> --packet
+
+# review -> done; removes the item worktree and branch, appends one metric line
+python3 factory/factory.py done <id>
+
+# prove the regression test is red on the base revision
+python3 factory/factory.py prove-red <id> --test <path> --base origin/main
+```
+
+`done` finds the worktree by its `factory/<id>` branch, removes it, deletes the
+branch, marks the item `done`, and appends a placeholder metrics line to
+`FACTORY_METRICS` (default `factory/metrics.log`). Fill the review columns by
+hand.
+
+`prove-red` creates a temporary worktree at the base, copies the test there and
+runs it. Exit `0` means the test failed on base (good); exit `1` means it passed
+on base and therefore does not reproduce the bug. The test must import only
+code that exists on the base.
+
 The item worktree is a clean checkout; the factory control plane stays in the
-control worktree. Queue commands (`list`, `show`, `new`, `packet`, `oracle`)
-refuse to run from an item worktree. Run checks against an item worktree with
-`--worktree`:
+control worktree. Queue commands (`list`, `show`, `new`, `review`, `done`,
+`packet`, `oracle`, `prove-red`) refuse to run from an item worktree. Run
+checks against an item worktree with `--worktree`:
 
 ```bash
 python3 factory/factory.py check --worktree /tmp/opencode/factory-worktrees/example-path-config
@@ -220,6 +250,11 @@ status, or a result that is not an object, is `3` (ERROR). A runner that exits
 nonzero while reporting all `PASS` is also `3` (ERROR); a red oracle is `1` for
 every item.
 
+For T3 items, a passing oracle is only green when the cases file has a
+`frozen_by` value that is not a `proposed...` marker. `packet
+--allow-unfrozen` waives that check explicitly. Every case ID declared by the
+item must exist in the cases file; a missing ID is `3` (ERROR).
+
 The SWU integration's first run is expected to be **red**: `leader-count-2` and
 `secondleader` currently fail. That is not a core bug; it is the product gap the
 oracle exposes.
@@ -246,11 +281,14 @@ in this spike.
 
 ## Metrics
 
-Add one line per item:
+`factory done` appends one placeholder line per item:
 
 ```text
 date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
 ```
+
+The review columns are filled by hand. Set `FACTORY_METRICS` to choose the file;
+the default is `factory/metrics.log`.
 
 Success for the first three items: the pilot closes with tests, the domain
 oracle (when present) agrees, median issue-to-merge ≤ 2 days, ≤ 2 review rounds,
@@ -269,6 +307,9 @@ product does not move in two weeks or if the overhead exceeds the time saved.
   proven; the council cap is roughly 100 LOC and one tracked document.
 
 ## Cleanup
+
+`factory done <id>` removes the worktree and branch for you. The manual
+fallback is:
 
 ```bash
 git worktree remove /tmp/opencode/factory-worktrees/example-path-config

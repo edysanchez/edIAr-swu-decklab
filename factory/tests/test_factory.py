@@ -553,6 +553,38 @@ class PacketGateTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertIn("final gate: ERROR (3)", text)
 
+    def test_packet_forwards_allow_unfrozen(self) -> None:
+        item = make_item("rules", risk="T3", oracle=["case"])
+        path = Path(self._tmp.name) / "rules.json"
+        path.write_text(json.dumps(make_backlog(item)), encoding="utf-8")
+        os.environ["FACTORY_BACKLOG"] = str(path)
+        with (
+            mock.patch.object(
+                factory,
+                "collect_checks",
+                return_value=[make_check("tests", "PASS")],
+            ),
+            mock.patch.object(
+                factory,
+                "oracle_status",
+                return_value={"status": "pass", "detail": "1 passed"},
+            ) as oracle_mock,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = factory.main(
+                [
+                    "packet",
+                    "rules",
+                    "--worktree",
+                    CONTROL_WORKTREE,
+                    "--base",
+                    "HEAD",
+                    "--allow-unfrozen",
+                ]
+            )
+        self.assertEqual(code, factory.EXIT_NOT_RUN)
+        self.assertTrue(oracle_mock.call_args.kwargs["allow_unfrozen"])
+
 
 class PacketWorktreeTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -698,7 +730,15 @@ class OracleContractTests(unittest.TestCase):
         self.factory_dir = Path(self._tmp.name) / "factory"
         self.factory_dir.mkdir()
         self.cases = Path(self._tmp.name) / "cases.json"
-        self.cases.write_text("{}", encoding="utf-8")
+        self.cases.write_text(
+            json.dumps(
+                {
+                    "frozen_by": "human: test",
+                    "cases": [{"id": "case"}],
+                }
+            ),
+            encoding="utf-8",
+        )
         self.argv_file = Path(self._tmp.name) / "argv.json"
         self._old_cases = os.environ.get("FACTORY_ORACLE_CASES")
         self._old_control = os.environ.get("FACTORY_CONTROL")
@@ -805,6 +845,60 @@ class OracleContractTests(unittest.TestCase):
     def test_empty_cases_env_uses_the_default(self) -> None:
         with mock.patch.dict(os.environ, {"FACTORY_ORACLE_CASES": ""}):
             self.assertEqual(factory.oracle_cases_path(), factory.ORACLE_CASES)
+
+    def test_t3_unfrozen_oracle_is_not_run(self) -> None:
+        self.cases.write_text(
+            json.dumps(
+                {
+                    "frozen_by": "proposed-by-agent-for-human-review",
+                    "cases": [{"id": "case"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}))
+        item = {**self.item, "risk": "T3"}
+        status = factory.oracle_status(factory.ROOT, item)
+        self.assertEqual(status["status"], "not run")
+        self.assertIn("not frozen", status["detail"])
+
+    def test_t3_unfrozen_oracle_can_be_allowed(self) -> None:
+        self.cases.write_text(
+            json.dumps(
+                {
+                    "frozen_by": "proposed-by-agent-for-human-review",
+                    "cases": [{"id": "case"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}))
+        item = {**self.item, "risk": "T3"}
+        status = factory.oracle_status(
+            factory.ROOT, item, allow_unfrozen=True
+        )
+        self.assertEqual(status["status"], "pass")
+
+    def test_t3_frozen_oracle_passes(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}))
+        item = {**self.item, "risk": "T3"}
+        status = factory.oracle_status(factory.ROOT, item)
+        self.assertEqual(status["status"], "pass")
+
+    def test_missing_oracle_case_is_error(self) -> None:
+        self.write_runner(json.dumps({"results": [{"status": "PASS"}]}))
+        self.cases.write_text(
+            json.dumps(
+                {
+                    "frozen_by": "human: test",
+                    "cases": [{"id": "other-case"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        status = factory.oracle_status(factory.ROOT, self.item)
+        self.assertEqual(status["status"], "error")
+        self.assertIn("missing", status["detail"])
 
     def test_oracle_command_maps_unknown_exit_to_error(self) -> None:
         self.write_runner("CASE STATUS", exit_code=7)
@@ -923,8 +1017,10 @@ class NewTransactionTests(unittest.TestCase):
         self.branch = f"factory/{self.item_id}"
         self._old_backlog = os.environ.get("FACTORY_BACKLOG")
         self._old_control = os.environ.get("FACTORY_CONTROL")
+        self._old_metrics = os.environ.get("FACTORY_METRICS")
         os.environ["FACTORY_BACKLOG"] = str(self.backlog)
         os.environ["FACTORY_CONTROL"] = str(FACTORY_DIR.parent)
+        os.environ["FACTORY_METRICS"] = str(self.tmp / "metrics.log")
         self.extra: list[tuple[Path, str]] = []
         self._cleanup()
 
@@ -949,6 +1045,10 @@ class NewTransactionTests(unittest.TestCase):
             os.environ.pop("FACTORY_CONTROL", None)
         else:
             os.environ["FACTORY_CONTROL"] = self._old_control
+        if self._old_metrics is None:
+            os.environ.pop("FACTORY_METRICS", None)
+        else:
+            os.environ["FACTORY_METRICS"] = self._old_metrics
         self._tmp.cleanup()
 
     def item(self) -> dict:
@@ -1072,6 +1172,52 @@ class NewTransactionTests(unittest.TestCase):
         )
         self.assertEqual(errors, [])
         self.assertTrue(factory.branch_exists(self.branch))
+
+    def test_review_moves_doing_to_review(self) -> None:
+        self.assertEqual(self.new(), 0)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = factory.main(["review", self.item_id])
+        self.assertEqual(code, 0)
+        self.assertIn("doing -> review", buf.getvalue())
+        self.assertEqual(self.item()["status"], "review")
+
+    def test_review_requires_doing(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = factory.main(["review", self.item_id])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("not 'doing'", err.getvalue())
+
+    def test_review_can_generate_the_packet(self) -> None:
+        self.assertEqual(self.new(), 0)
+        with (
+            mock.patch.object(factory, "cmd_packet", return_value=0) as packet,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = factory.main(["review", self.item_id, "--packet"])
+        self.assertEqual(code, 0)
+        packet.assert_called_once()
+
+    def test_done_cleans_up_and_records_metrics(self) -> None:
+        self.assertEqual(self.new(), 0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(factory.main(["review", self.item_id]), 0)
+            code = factory.main(["done", self.item_id])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item()["status"], "done")
+        self.assertFalse(self.worktree.exists())
+        self.assertFalse(factory.branch_exists(self.branch))
+        metrics = (self.tmp / "metrics.log").read_text(encoding="utf-8")
+        self.assertIn(self.item_id, metrics)
+
+    def test_done_requires_review(self) -> None:
+        self.assertEqual(self.new(), 0)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = factory.main(["done", self.item_id])
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("not 'review'", err.getvalue())
 
     def test_rollback_preserves_a_preexisting_worktree(self) -> None:
         factory.run(["git", "branch", self.branch], cwd=factory.ROOT)
@@ -1637,6 +1783,114 @@ class LinkCheckTests(unittest.TestCase):
             (repo / "docs" / "b.md").write_text("# B\n", encoding="utf-8")
             result = factory.check_links(repo)
         self.assertEqual(result["status"], "PASS")
+
+
+class ProveRedTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / "repo"
+        init_repo(self.repo)
+        (self.repo / "lib.py").write_text(
+            "def value():\n    return 1\n", encoding="utf-8"
+        )
+        factory.run(["git", "add", "lib.py"], cwd=self.repo)
+        proc = factory.run(["git", "commit", "-qm", "base"], cwd=self.repo)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.worktree = Path(self._tmp.name) / "current"
+        proc = factory.run(
+            [
+                "git",
+                "worktree",
+                "add",
+                "-b",
+                "factory/item",
+                str(self.worktree),
+                "HEAD",
+            ],
+            cwd=self.repo,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        (self.worktree / "lib.py").write_text(
+            "def value():\n    return 2\n", encoding="utf-8"
+        )
+        tests = self.worktree / "tests"
+        tests.mkdir()
+        (tests / "test_red.py").write_text(
+            "import sys, unittest\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
+            "import lib\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(lib.value(), 2)\n"
+            "if __name__ == '__main__':\n"
+            "    unittest.main()\n",
+            encoding="utf-8",
+        )
+        (tests / "test_green.py").write_text(
+            "import sys, unittest\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
+            "import lib\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(lib.value(), 1)\n"
+            "if __name__ == '__main__':\n"
+            "    unittest.main()\n",
+            encoding="utf-8",
+        )
+        self._old_control = os.environ.get("FACTORY_CONTROL")
+        os.environ["FACTORY_CONTROL"] = str(self.repo)
+        self.addCleanup(self._restore_env)
+        self._root_patch = mock.patch.object(factory, "ROOT", self.repo)
+        self._root_patch.start()
+        self.addCleanup(self._root_patch.stop)
+        self.addCleanup(self._cleanup)
+
+    def _restore_env(self) -> None:
+        if self._old_control is None:
+            os.environ.pop("FACTORY_CONTROL", None)
+        else:
+            os.environ["FACTORY_CONTROL"] = self._old_control
+
+    def _cleanup(self) -> None:
+        if self.worktree.exists():
+            factory.run(
+                ["git", "worktree", "remove", "--force", str(self.worktree)],
+                cwd=self.repo,
+            )
+        factory.run(["git", "branch", "-D", "factory/item"], cwd=self.repo)
+
+    def prove(self, test: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = factory.main(
+                [
+                    "prove-red",
+                    "item",
+                    "--base",
+                    "HEAD",
+                    "--test",
+                    test,
+                ]
+            )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_test_that_fails_on_base_passes(self) -> None:
+        code, out, _ = self.prove("tests/test_red.py")
+        self.assertEqual(code, factory.EXIT_PASS)
+        self.assertIn("RED on base", out)
+
+    def test_test_that_passes_on_base_is_rejected(self) -> None:
+        code, _, err = self.prove("tests/test_green.py")
+        self.assertEqual(code, factory.EXIT_FAIL)
+        self.assertIn("passes on base", err)
+
+    def test_missing_test_is_an_error(self) -> None:
+        code, _, err = self.prove("tests/nope.py")
+        self.assertEqual(code, factory.EXIT_ERROR)
+        self.assertIn("test not found", err)
 
 
 class WorktreeValidationTests(unittest.TestCase):

@@ -180,7 +180,7 @@ allows:
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
 | `mypy-scripts` | `python3 -m mypy skills/swu-review/scripts` if available |
-| `mypy-factory` | `python3 -m mypy factory/factory.py` if available |
+| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py` if available |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command

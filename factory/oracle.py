@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 DEFAULT_CASES = Path(__file__).resolve().parent / "oracle_cases" / "legality.json"
 
@@ -32,7 +32,7 @@ def _entry_type(entry: dict[str, Any]) -> str:
 def _find_entry(deck: dict[str, Any], type_name: str) -> dict[str, Any]:
     for entry in deck.get("mainDeck", []):
         if _entry_type(entry) == type_name:
-            return entry
+            return cast(dict[str, Any], entry)
     raise ValueError(f"fixture has no {type_name} entry")
 
 
@@ -74,10 +74,11 @@ def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, 
 def _run_json(cmd: list[str], cwd: Path) -> dict[str, Any]:
     proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=300)
     try:
-        return json.loads(proc.stdout)
+        return cast(dict[str, Any], json.loads(proc.stdout))
     except json.JSONDecodeError as exc:
         raise RuntimeError(
-            f"non-JSON output from {Path(cmd[1]).name}: "
+            f"non-JSON output from {Path(cmd[1]).name} (exit "
+            f"{proc.returncode}): "
             f"{proc.stdout[:300]!r} / {proc.stderr[:300]!r}"
         ) from exc
 
@@ -103,10 +104,42 @@ def _actual(deck_path: Path, root: Path) -> dict[str, Any]:
         ],
         root,
     )
-    return {
-        "validate.valid": bool(validate.get("valid")),
-        "analyze.legality.ok": bool(analyze.get("legality", {}).get("ok")),
-    }
+    return _actual_from_payloads(validate, analyze)
+
+
+def _actual_from_payloads(
+    validate: object, analyze: object
+) -> dict[str, Any]:
+    if not isinstance(validate, dict) or not isinstance(analyze, dict):
+        raise RuntimeError("oracle CLI did not return a JSON object")
+    valid = validate.get("valid")
+    if not isinstance(valid, bool):
+        raise RuntimeError("validate_deck did not return a boolean 'valid'")
+    legality = analyze.get("legality")
+    if not isinstance(legality, dict):
+        raise RuntimeError("swu_analyze did not return a 'legality' object")
+    ok = legality.get("ok")
+    if not isinstance(ok, bool):
+        raise RuntimeError("swu_analyze did not return a boolean 'legality.ok'")
+    return {"validate.valid": valid, "analyze.legality.ok": ok}
+
+
+def _fixture_path(
+    root: Path,
+    cases_path: Path,
+    raw_fixture: str,
+    *,
+    per_case: bool,
+) -> Path:
+    candidates = (
+        [cases_path.parent / raw_fixture, root / raw_fixture]
+        if per_case
+        else [root / raw_fixture, cases_path.parent / raw_fixture]
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"fixture not found: {raw_fixture}")
 
 
 def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int:
@@ -119,44 +152,56 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
         return 2
 
     payload = json.loads(cases_path.read_text(encoding="utf-8"))
-    default_fixture = payload["fixture"]
+    default_fixture = str(payload["fixture"])
     results: list[dict[str, Any]] = []
-    for case in payload["cases"]:
-        raw_fixture = case.get("fixture", default_fixture)
-        fixture = root / raw_fixture
-        if not fixture.exists():
-            fixture = cases_path.parent / raw_fixture
-        deck = json.loads(fixture.read_text(encoding="utf-8"))
-        apply_mutation(deck, case["mutation"])
-        with tempfile.TemporaryDirectory(prefix="factory-oracle-") as tmp:
-            deck_path = Path(tmp) / "deck.json"
-            deck_path.write_text(json.dumps(deck), encoding="utf-8")
-            try:
+    for raw_case in payload["cases"]:
+        case = raw_case if isinstance(raw_case, dict) else {}
+        case_id = str(case.get("id", "<missing-id>"))
+        description = str(case.get("description", ""))
+        expected = case.get("expected")
+        source = str(case.get("source", ""))
+        try:
+            if not isinstance(expected, dict) or not expected:
+                raise ValueError("case is missing expected values")
+            mutation = case.get("mutation")
+            if not isinstance(mutation, dict):
+                raise ValueError("case is missing a mutation")
+            raw_fixture = case.get("fixture")
+            fixture = _fixture_path(
+                root,
+                cases_path,
+                str(raw_fixture) if raw_fixture else default_fixture,
+                per_case=bool(raw_fixture),
+            )
+            deck = json.loads(fixture.read_text(encoding="utf-8"))
+            apply_mutation(deck, mutation)
+            with tempfile.TemporaryDirectory(prefix="factory-oracle-") as tmp:
+                deck_path = Path(tmp) / "deck.json"
+                deck_path.write_text(json.dumps(deck), encoding="utf-8")
                 actual = _actual(deck_path, root)
-                expected = case["expected"]
                 passed = all(actual[key] == expected[key] for key in expected)
                 results.append(
                     {
-                        "id": case["id"],
-                        "description": case["description"],
+                        "id": case_id,
+                        "description": description,
                         "expected": expected,
                         "actual": actual,
                         "status": "PASS" if passed else "FAIL",
-                        "source": case.get("source", ""),
+                        "source": source,
                     }
                 )
-            except Exception as exc:  # noqa: BLE001 - the oracle reports, never hides
-                results.append(
-                    {
-                        "id": case["id"],
-                        "description": case["description"],
-                        "expected": case["expected"],
-                        "actual": {},
-                        "status": "ERROR",
-                        "source": case.get("source", ""),
-                        "error": str(exc),
-                    }
-                )
+        except Exception as exc:  # noqa: BLE001 - the oracle reports, never hides
+            results.append(
+                {
+                    "id": case_id,
+                    "description": description,
+                    "expected": expected if isinstance(expected, dict) else {},
+                    "actual": {},
+                    "status": "ERROR",
+                    "source": source,
+                    "error": str(exc),
+                }
+            )
 
     if as_json:
         print(

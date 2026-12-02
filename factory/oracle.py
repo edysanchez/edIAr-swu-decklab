@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, cast
 
 DEFAULT_CASES = Path(__file__).resolve().parent / "oracle_cases" / "legality.json"
+EXPECTED_KEYS = {"validate.valid", "analyze.legality.ok"}
 
 
 def _entry_type(entry: dict[str, Any]) -> str:
@@ -48,16 +49,36 @@ def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, 
             leader["card"] = unit["card"]
             leader["count"] = 1
         else:
-            entries = deck.get("deck") or []
-            if not entries:
-                raise ValueError("fixture has no deck entry for the leader slot")
-            deck["leader"] = {"id": str(entries[0]["id"]), "count": 1}
+            entries = [
+                entry
+                for entry in deck.get("deck") or []
+                if isinstance(entry, dict) and entry.get("id")
+            ]
+            current_leader = deck.get("leader")
+            leader_id = (
+                str(current_leader.get("id"))
+                if isinstance(current_leader, dict)
+                else ""
+            )
+            entry = next(
+                (
+                    candidate
+                    for candidate in entries
+                    if str(candidate["id"]) != leader_id
+                ),
+                None,
+            )
+            if entry is None:
+                raise ValueError(
+                    "fixture has no non-leader deck entry for the leader slot"
+                )
+            deck["leader"] = {"id": str(entry["id"]), "count": 1}
     elif kind == "leader_in_sideboard":
         leader = _find_entry(deck, "Leader")
         sideboard = deck.setdefault("sideboard", [])
         sideboard.append(copy.deepcopy(leader))
-        total = sum(int(entry.get("count", 1)) for entry in sideboard)
-        if total > 10:
+        sideboard[-1]["count"] = 1
+        while sum(int(entry.get("count", 1)) for entry in sideboard) > 10:
             for entry in sideboard:
                 if int(entry.get("count", 1)) > 1:
                     entry["count"] = int(entry["count"]) - 1
@@ -132,7 +153,7 @@ def _fixture_path(
     per_case: bool,
 ) -> Path:
     candidates = (
-        [cases_path.parent / raw_fixture, root / raw_fixture]
+        [cases_path.parent / raw_fixture]
         if per_case
         else [root / raw_fixture, cases_path.parent / raw_fixture]
     )
@@ -140,6 +161,14 @@ def _fixture_path(
         if candidate.exists():
             return candidate
     raise FileNotFoundError(f"fixture not found: {raw_fixture}")
+
+
+def _cases_failure(message: str, as_json: bool) -> int:
+    if as_json:
+        print(json.dumps({"status": "error", "reason": message}))
+    else:
+        print(message, file=sys.stderr)
+    return 3
 
 
 def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int:
@@ -151,18 +180,43 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
             print(message)
         return 2
 
-    payload = json.loads(cases_path.read_text(encoding="utf-8"))
-    default_fixture = str(payload["fixture"])
+    try:
+        payload = json.loads(cases_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return _cases_failure(f"cannot read oracle cases: {exc}", as_json)
+    if not isinstance(payload, dict):
+        return _cases_failure("oracle cases must be a JSON object", as_json)
+    raw_fixture = payload.get("fixture")
+    if not isinstance(raw_fixture, str) or not raw_fixture:
+        return _cases_failure("oracle cases are missing 'fixture'", as_json)
+    raw_cases = payload.get("cases")
+    if not isinstance(raw_cases, list):
+        return _cases_failure("oracle cases are missing a 'cases' list", as_json)
+    default_fixture = raw_fixture
     results: list[dict[str, Any]] = []
-    for raw_case in payload["cases"]:
+    for raw_case in raw_cases:
         case = raw_case if isinstance(raw_case, dict) else {}
-        case_id = str(case.get("id", "<missing-id>"))
+        case_id = "<missing-id>"
         description = str(case.get("description", ""))
         expected = case.get("expected")
         source = str(case.get("source", ""))
         try:
-            if not isinstance(expected, dict) or not expected:
-                raise ValueError("case is missing expected values")
+            raw_id = case.get("id")
+            if not isinstance(raw_id, str) or not raw_id.strip():
+                raise ValueError("case is missing a non-empty id")
+            case_id = raw_id
+            if (
+                not isinstance(expected, dict)
+                or set(expected) != EXPECTED_KEYS
+            ):
+                raise ValueError(
+                    "expected must contain exactly validate.valid and "
+                    "analyze.legality.ok"
+                )
+            if not all(
+                isinstance(value, bool) for value in expected.values()
+            ):
+                raise ValueError("expected values must be booleans")
             mutation = case.get("mutation")
             if not isinstance(mutation, dict):
                 raise ValueError("case is missing a mutation")
@@ -239,6 +293,11 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
 def results_exit_code(results: list[dict[str, Any]]) -> int:
     if not results:
         return 2
+    if any(
+        result["status"] not in {"PASS", "FAIL", "ERROR"}
+        for result in results
+    ):
+        return 3
     if any(result["status"] == "ERROR" for result in results):
         return 3
     if any(result["status"] == "FAIL" for result in results):

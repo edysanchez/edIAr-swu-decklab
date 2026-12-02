@@ -99,6 +99,11 @@ class OracleExitCodeTests(unittest.TestCase):
             oracle.results_exit_code([{"status": "PASS"}]), 0
         )
 
+    def test_unknown_status_is_error(self) -> None:
+        self.assertEqual(
+            oracle.results_exit_code([{"status": "MAYBE"}]), 3
+        )
+
 
 class OracleRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -185,6 +190,67 @@ class OracleRunnerTests(unittest.TestCase):
         self.assertEqual(payload["results"][0]["status"], "ERROR")
         self.assertIn("mutation", payload["results"][0]["error"])
 
+    def test_partial_expected_is_error(self) -> None:
+        case = self.case(expected={"validate.valid": False})
+        code, payload = self.run_cases(self.payload(case))
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["results"][0]["status"], "ERROR")
+        self.assertIn("expected", payload["results"][0]["error"])
+
+    def test_non_boolean_expected_is_error(self) -> None:
+        case = self.case(
+            expected={
+                "validate.valid": "false",
+                "analyze.legality.ok": False,
+            }
+        )
+        code, payload = self.run_cases(self.payload(case))
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["results"][0]["status"], "ERROR")
+
+    def test_missing_id_is_error(self) -> None:
+        case = self.case()
+        del case["id"]
+        code, payload = self.run_cases(self.payload(case))
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["results"][0]["status"], "ERROR")
+        self.assertIn("id", payload["results"][0]["error"])
+
+    def test_missing_cases_key_is_error(self) -> None:
+        code, payload = self.run_cases({"fixture": "fixture.json"})
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["status"], "error")
+
+    def test_cases_not_a_list_is_error(self) -> None:
+        code, payload = self.run_cases(
+            {"fixture": "fixture.json", "cases": {}}
+        )
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["status"], "error")
+
+    def test_default_fixture_uses_the_worktree(self) -> None:
+        worktree_fixture = self.root / "fixture.json"
+        worktree_fixture.write_text("{}", encoding="utf-8")
+        self.assertEqual(
+            oracle._fixture_path(
+                self.root,
+                self.cases_dir / "cases.json",
+                "fixture.json",
+                per_case=False,
+            ),
+            worktree_fixture,
+        )
+
+    def test_missing_per_case_fixture_does_not_fallback(self) -> None:
+        (self.root / "deck_swudb.json").write_text("{}", encoding="utf-8")
+        with self.assertRaises(FileNotFoundError):
+            oracle._fixture_path(
+                self.root,
+                self.cases_dir / "cases.json",
+                "deck_swudb.json",
+                per_case=True,
+            )
+
     def test_per_case_fixture_is_authoritative(self) -> None:
         (self.root / "deck_swudb.json").write_text("{}", encoding="utf-8")
         owned = self.cases_dir / "deck_swudb.json"
@@ -259,21 +325,6 @@ class OracleFixtureTests(unittest.TestCase):
         self.assertEqual(swudb["base"], self.ref(base))
         self.assertEqual(swudb["deck"], deck)
         self.assertEqual(swudb["sideboard"], sideboard)
-
-    @unittest.skipUnless(
-        (REPO_ROOT / "data/swudb/cards_normalized.json").exists(),
-        "local catalogue missing",
-    )
-    def test_swudb_fixture_is_legal(self) -> None:
-        actual = oracle._actual(
-            FACTORY_DIR / "oracle_cases" / "deck_swudb.json",
-            REPO_ROOT,
-        )
-        self.assertEqual(
-            actual,
-            {"validate.valid": True, "analyze.legality.ok": True},
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

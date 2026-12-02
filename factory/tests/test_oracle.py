@@ -169,6 +169,22 @@ class OracleRunnerTests(unittest.TestCase):
         self.assertEqual(payload["results"][0]["status"], "ERROR")
         self.assertIn("fixture", payload["results"][0]["error"])
 
+    def test_missing_expected_is_error(self) -> None:
+        case = self.case()
+        del case["expected"]
+        code, payload = self.run_cases(self.payload(case))
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["results"][0]["status"], "ERROR")
+        self.assertIn("expected", payload["results"][0]["error"])
+
+    def test_missing_mutation_is_error(self) -> None:
+        case = self.case()
+        del case["mutation"]
+        code, payload = self.run_cases(self.payload(case))
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["results"][0]["status"], "ERROR")
+        self.assertIn("mutation", payload["results"][0]["error"])
+
     def test_per_case_fixture_is_authoritative(self) -> None:
         (self.root / "deck_swudb.json").write_text("{}", encoding="utf-8")
         owned = self.cases_dir / "deck_swudb.json"

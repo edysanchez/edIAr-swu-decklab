@@ -70,7 +70,7 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 At the time this pipeline was added:
 
 - **Tests:** 84 product tests, 13 Poggle skips without `data/`.
-- **Factory tests:** 146 tooling tests; they need no card data.
+- **Factory tests:** 148 tooling tests; they need no card data.
 - **Coverage:** about 53% with the synthetic suite; no threshold is enforced.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
 - **Ruff advisory:** 50 findings: 12 import-sorting and 38 complexity

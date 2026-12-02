@@ -98,6 +98,9 @@ rolls back the worktree, branch, data link and queue status.
 # doing -> review; prints the exact packet command
 python3 factory/factory.py review <id>
 
+# doing -> review and generate the packet in the temp directory
+python3 factory/factory.py review <id> --packet
+
 # review -> done; removes the item worktree and branch, appends one metric line
 python3 factory/factory.py done <id>
 

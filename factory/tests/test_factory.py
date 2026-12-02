@@ -1189,6 +1189,16 @@ class NewTransactionTests(unittest.TestCase):
         self.assertEqual(code, factory.EXIT_ERROR)
         self.assertIn("not 'doing'", err.getvalue())
 
+    def test_review_can_generate_the_packet(self) -> None:
+        self.assertEqual(self.new(), 0)
+        with (
+            mock.patch.object(factory, "cmd_packet", return_value=0) as packet,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = factory.main(["review", self.item_id, "--packet"])
+        self.assertEqual(code, 0)
+        packet.assert_called_once()
+
     def test_done_cleans_up_and_records_metrics(self) -> None:
         self.assertEqual(self.new(), 0)
         with contextlib.redirect_stdout(io.StringIO()):

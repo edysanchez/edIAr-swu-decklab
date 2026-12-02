@@ -920,6 +920,22 @@ def cmd_review(args: argparse.Namespace) -> int:
         f"{sys.executable} {ROOT / 'factory' / 'factory.py'} packet "
         f"{item['id']} --worktree {target}"
     )
+    if getattr(args, "packet", False):
+        return cmd_packet(
+            argparse.Namespace(
+                item=item["id"],
+                worktree=None,
+                base="origin/main",
+                out=str(
+                    Path(tempfile.gettempdir())
+                    / f"{item['id']}-packet.md"
+                ),
+                no_check=False,
+                no_oracle=False,
+                allow_skip=False,
+                allow_unfrozen=False,
+            )
+        )
     return 0
 
 
@@ -1489,6 +1505,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     review = sub.add_parser("review", help="move a doing item to review")
     review.add_argument("item")
+    review.add_argument(
+        "--packet",
+        action="store_true",
+        help="generate the review packet after the transition",
+    )
     review.set_defaults(func=cmd_review)
 
     done = sub.add_parser("done", help="close a reviewed item and record metrics")

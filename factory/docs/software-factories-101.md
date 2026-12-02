@@ -336,7 +336,7 @@ gh pr create --base main --head factory/legality-parity \
 | `list --all` | yes | yes | no | 0 / 3 |
 | `show <id>` | yes | yes | no | 0 / 3 |
 | `new <id>` | yes | yes | branch, worktree, data link, backlog (not the example) | 0 / 3 |
-| `review <id>` | yes | yes | backlog status | 0 / 3 |
+| `review <id>` | yes | yes | backlog status (optional packet) | 0 / 3 |
 | `done <id>` | yes | yes | worktree, branch, backlog, metrics | 0 / 3 |
 | `prove-red <id>` | yes | no | temporary base worktree | 0 / 1 / 3 |
 | `status` | no | no | no | 0 / 3 |
@@ -358,6 +358,8 @@ Before the review packet:
 
 ```bash
 python3 <control>/factory/factory.py review legality-parity
+# or generate the packet in the temp directory:
+python3 <control>/factory/factory.py review legality-parity --packet
 ```
 
 After the merge:
@@ -581,7 +583,7 @@ _Status as of 2026-12-01; branch names and counts drift._
   `spike/swu-integration`.
 - `main` is protected, but the oracle is not a required check.
 - The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 126 tooling tests and an 8-check verification bundle.
+- The core has 127 tooling tests and an 8-check verification bundle.
 - `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
   `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
   waiver never covers the oracle.
@@ -591,7 +593,7 @@ _Status as of 2026-12-01; branch names and counts drift._
 - The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
   internal tier with a process label, and `milestone` uses product names. The
   old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,564 lines; the council recommended about 100 LOC for the
+- The CLI is about 1,587 lines; the council recommended about 100 LOC for the
   production version.
 - The next step is the **P0-2 pilot** (manual or shadow-run). After that, a
   **synthetic fixture** makes the oracle PR-safe, then CI in advisory mode.

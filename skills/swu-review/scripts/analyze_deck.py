@@ -15,6 +15,7 @@ from typing import Any, Dict, Tuple
 sys.path.insert(0, str(Path(__file__).parent))
 
 import swu_cards as sc
+from card_resolver import CardIndex
 from validate_deck import load_deck, resolve_card, calculate_aspect_penalty
 
 
@@ -25,6 +26,8 @@ def analyze_deck(deck_path: str | Path, verbose: bool = True) -> Dict[str, Any]:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
     
+    index = CardIndex(card_db)
+
     try:
         deck = load_deck(deck_path)
     except Exception as e:
@@ -35,12 +38,12 @@ def analyze_deck(deck_path: str | Path, verbose: bool = True) -> Dict[str, Any]:
         print(f"Analyzing: {deck_path}")
         print("=" * 60)
     
-    leader_key = resolve_card(deck.get('leader'), card_db)
-    base_key = resolve_card(deck.get('base'), card_db)
+    leader_key = resolve_card(deck.get('leader'), card_db, index)
+    base_key = resolve_card(deck.get('base'), card_db, index)
     
     deck_cards: Dict[Tuple[str, str], int] = {}
     for entry in deck.get('deck', []):
-        key = resolve_card(entry, card_db)
+        key = resolve_card(entry, card_db, index)
         if key:
             count = entry.get('count', 1) if isinstance(entry, dict) else 1
             deck_cards[key] = deck_cards.get(key, 0) + count

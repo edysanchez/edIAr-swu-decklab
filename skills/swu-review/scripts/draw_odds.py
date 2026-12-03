@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import swu_cards as sc
+from card_resolver import CardIndex
 from infrastructure.card_repository import CardData
 from validate_deck import load_deck as validate_load_deck, resolve_card
 
@@ -84,6 +85,7 @@ def load_deck(
             card_db = {}
 
     deck = validate_load_deck(path)
+    index = CardIndex(card_db)
 
     # Build identity groups (name+subtitle)
     groups: Dict[Tuple[str, str], CardGroup] = defaultdict(
@@ -101,7 +103,7 @@ def load_deck(
 
     # Process main deck only (exclude leader/base)
     for card in deck.get('deck', []):
-        key = resolve_card(card, card_db)
+        key = resolve_card(card, card_db, index)
         count = card.get('count', 1) if isinstance(card, dict) else 1
         if not key:
             # try to use name/subtitle from card

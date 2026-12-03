@@ -136,7 +136,7 @@ def _parse_json(content: str) -> DeckStructure:
     secondleader = False
 
     if deck_format == "case" and isinstance(data, dict):
-        secondleader = bool(data.get("secondleader"))
+        secondleader = "secondleader" in data
         for raw_entry in data.get("mainDeck") or []:
             entry = _case_entry(raw_entry)
             if entry is None:
@@ -171,7 +171,7 @@ def _parse_json(content: str) -> DeckStructure:
         )
 
     if isinstance(data, dict):
-        secondleader = bool(data.get("secondleader"))
+        secondleader = "secondleader" in data
         leader = data.get("leader")
         base = data.get("base")
         if isinstance(leader, dict):

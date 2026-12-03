@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import deck_structure as ds
 import swu_cards as sc
+from card_resolver import CardIndex, UnresolvedCard
 from domain.services.aspect_penalty_service import AspectPenaltyService
 from infrastructure.card_db_repository import CardDBRepository
 from infrastructure.card_repository import CardData, Identity
@@ -146,28 +147,15 @@ def parse_case_format(data: Dict[str, Any]) -> "sc.ParsedDeck":
 def resolve_card(
     card_ref: Any,
     card_db: Dict[Identity, CardData],
+    index: Optional[CardIndex] = None,
 ) -> Optional[Identity]:
-    """Resolve a card reference to its identity."""
-    if isinstance(card_ref, dict):
-        if 'key' in card_ref:
-            key = card_ref['key']
-            if (
-                isinstance(key, (list, tuple))
-                and len(key) == 2
-                and all(isinstance(part, str) for part in key)
-            ):
-                return (key[0], key[1])
-            return None
-        if 'name' in card_ref:
-            key = sc.card_identity_key(card_ref['name'], card_ref.get('subtitle', ''))
-            return key
-        if 'id' in card_ref:
-            set_code = card_ref.get('set', '')
-            number = card_ref.get('number', '')
-            for (name, subtitle), card in card_db.items():
-                if card.get('set') == set_code and card.get('number') == number:
-                    return (name, subtitle)
-    return None
+    """Resolve a card reference through the shared ``CardIndex``."""
+    if index is None:
+        index = CardIndex(card_db)
+    try:
+        return index.resolve(card_ref).key
+    except UnresolvedCard:
+        return None
 
 
 def calculate_aspect_penalty(
@@ -199,7 +187,9 @@ def validate_deck(
     except FileNotFoundError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
-    
+
+    index = CardIndex(card_db)
+
     try:
         content = Path(deck_path).read_text(encoding="utf-8")
         structure = ds.parse_structure(content)
@@ -214,13 +204,13 @@ def validate_deck(
     
     all_identities: Dict[Identity, int] = {}
     
-    leader_key = resolve_card(deck.get('leader'), card_db)
+    leader_key = resolve_card(deck.get('leader'), card_db, index)
     if leader_key:
         all_identities[leader_key] = all_identities.get(leader_key, 0) + 1
     else:
         errors.append("No leader found or leader could not be resolved")
-    
-    base_key = resolve_card(deck.get('base'), card_db)
+
+    base_key = resolve_card(deck.get('base'), card_db, index)
     if base_key:
         all_identities[base_key] = all_identities.get(base_key, 0) + 1
     else:
@@ -243,7 +233,7 @@ def validate_deck(
 
     deck_cards: Dict[Identity, int] = {}
     for card in deck.get('deck', []):
-        key = resolve_card(card, card_db)
+        key = resolve_card(card, card_db, index)
         if key:
             count = card.get('count', 1) if isinstance(card, dict) else 1
             deck_cards[key] = deck_cards.get(key, 0) + count
@@ -253,7 +243,7 @@ def validate_deck(
     
     sideboard_cards: Dict[Identity, int] = {}
     for card in deck.get('sideboard', []):
-        key = resolve_card(card, card_db)
+        key = resolve_card(card, card_db, index)
         if key:
             count = card.get('count', 1) if isinstance(card, dict) else 1
             card_data = card_db.get(key)

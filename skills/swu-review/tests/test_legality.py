@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Focused legality tests for the new analysis pipeline.
 
-``validate_deck.load_deck`` collapses leader and base entries, so the analysis
-layer inspects the raw JSON to enforce "exactly one leader, exactly one base".
+``deck_model.build_deck`` preserves leader/base entries and counts, so both
+CLIs consume the same raw structure and enforce "exactly one leader, exactly one
+base".
 """
 
 import copy

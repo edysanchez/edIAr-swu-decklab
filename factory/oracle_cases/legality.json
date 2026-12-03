@@ -1,6 +1,6 @@
 {
   "fixture": "skills/swu-review/tests/fixtures/poggle-blue-endor/deck.json",
-  "frozen_by": "proposed-by-agent-for-human-review",
+  "frozen_by": "human: edy, 2026-12-03",
   "cases": [
     {
       "id": "leader-count-2",
@@ -25,7 +25,7 @@
         "validate.valid": false,
         "analyze.legality.ok": false
       },
-      "source": "docs/rules.md §Deck structure: exactly one leader; the leader slot contains a Leader card",
+      "source": "docs/rules.md §Deck structure: exactly one leader",
       "fixture": "deck_swudb.json"
     },
     {
@@ -51,7 +51,7 @@
         "validate.valid": false,
         "analyze.legality.ok": false
       },
-      "source": "docs/rules.md §Deck structure: exactly one leader; docs/data-sources.md: secondleader is a SWUDB field"
+      "source": "docs/rules.md §Deck structure: exactly one leader; docs/data-sources.md: secondleader is Twin Suns-only and must be rejected in Premier"
     }
   ]
 }

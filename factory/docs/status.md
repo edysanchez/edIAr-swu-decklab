@@ -35,12 +35,13 @@ this page.
 - Against `main` without the P0-2 fix: **3/4 red** (`leader-count-2`,
   `unit-in-leader-slot`, `secondleader`).
 - With #13: **4/4 green**.
-- `frozen_by` is still `proposed-by-agent-for-human-review`; the oracle is not
-  yet a merge gate. T3 packets report NOT RUN until a human freezes it.
+- Frozen by `human: edy, 2026-12-03`; the oracle is a merge gate.
+- T3 packets evaluate the oracle: **3/4 FAIL** on #12 alone, **4/4 PASS** with
+  #13.
 
 ## Next
 
-1. Freeze the oracle and merge #12.
+1. Merge #12 (oracle frozen).
 2. Finish #13 (regression test and shared-model scope).
 3. Run the P0-2 pilot and record metrics.
 4. Decide go/no-go for product 0.1.

@@ -4,7 +4,7 @@
 this page.
 
 - Last updated: 2026-12-03.
-- Verified commit: `6ead137` (`main`).
+- Verified commit: `6d050e8` (`main`).
 - Last validation: local link check and `factory check --allow-skip` on
   2026-12-03.
 - Owner: `@edysanchez` (repository maintainer).
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10) + hardening (#14) |
+| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) |
 | #12 `spike/swu-integration` | open, draft | SWU backlog, oracle runner and cases |
 | #13 `factory/legality-parity` | open | P0-2 product fix |
 

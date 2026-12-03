@@ -463,6 +463,12 @@ table wins.
 | T3 oracle pass + `--allow-unfrozen` while `frozen_by` is proposed | PASS (freeze waived) | PASS (shadow) | 0 | No; shadow/local only, not domain approval |
 | Malformed config, missing path, runner crash or invalid JSON | ERROR | ERROR | 3 | No |
 
+`gate_result()` only evaluates the check sub-gate. The packet composes it with
+`oracle_status()` before returning the final gate: `PASS WITH WAIVER` is only
+possible when every required oracle case is present and passing. A required
+oracle that is missing, unfrozen, red or errored raises the packet to NOT RUN,
+FAIL or ERROR even if `--allow-skip` waived a check.
+
 Status vocabulary:
 
 - **PASS**: every required check and required oracle case passed. An item with
@@ -492,6 +498,15 @@ Waivers:
 - `--no-check` and `--no-oracle` are explicit NOT RUN, not waivers.
 - A foreign worktree is never green; its base gate is NOT RUN, raised to FAIL or
   ERROR if a check or oracle already failed.
+
+Gate precedence, highest wins:
+
+```text
+ERROR > FAIL > NOT RUN > PASS WITH WAIVER > PASS
+```
+
+A foreign worktree sets a floor of `NOT RUN`; a check or oracle `FAIL`/`ERROR`
+outranks it. The packet records both the provenance warning and the failure.
 
 #### Why a packet is NOT RUN
 

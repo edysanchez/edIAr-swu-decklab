@@ -260,9 +260,10 @@ The SWU integration's first run is expected to be **red**: `leader-count-2`,
 That is not a core bug; it is the product gap the oracle exposes. After #13,
 all four cases pass.
 
-**The expected values are proposals, not frozen truth.** A human must review and
-freeze them before the oracle becomes a merge gate. The runner never regenerates
-expected values from the implementation; that would turn the bug into the spec.
+**The expected values are a human freeze, not generated truth.** A human must
+review and re-freeze them whenever a rule or case changes. The runner never
+regenerates expected values from the implementation; that would turn the bug into
+the spec.
 
 ## Risk tiers and human gates
 

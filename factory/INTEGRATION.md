@@ -26,11 +26,11 @@ On `main` before the P0-2 fix, the oracle is expected to be **red** on
 gap `legality-parity` exposes (defect P0-2 in `code-health.md`), not a factory
 failure. After the P0-2 fix, all four cases pass.
 
-The expected values are proposals (`frozen_by:
-proposed-by-agent-for-human-review`). A human must freeze them before the
-oracle becomes a gate. Until then, a T3 packet reports NOT RUN; use
-`--allow-unfrozen` only for an explicit shadow run.
+The expected values are frozen by `human: @edysanchez, 2026-12-03` after
+reviewing `docs/rules.md` and `docs/data-sources.md`. The oracle is a T3 packet
+gate; a packet that runs it evaluates the result. `--allow-unfrozen` is only for
+an explicit shadow run and does not replace the human sign-off.
 
-The oracle uses the Poggle fixture and the real card cache. Do not make it a PR
-gate until it uses a synthetic fixture; keep the real-data run in the scheduled
-live job.
+The oracle uses the Poggle fixture and the real card cache. It is a T3 packet
+gate, not a required CI check: do not add it to the PR workflow until it uses a
+synthetic fixture. Keep the real-data run in the scheduled live job.

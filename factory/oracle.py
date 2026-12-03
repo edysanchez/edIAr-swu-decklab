@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Adversarial legality oracle for the software-factory spike.
 
-The expected values in ``oracle_cases/legality.json`` are proposals. A human
-must freeze them before this becomes a gate. The runner compares both CLIs
-against the same input and reports disagreements; it never regenerates the
-expected values from the implementation.
+The expected values in ``oracle_cases/legality.json`` are frozen by a human.
+The runner compares both CLIs against the same input and reports disagreements;
+it never regenerates the expected values from the implementation.
 """
 
 from __future__ import annotations

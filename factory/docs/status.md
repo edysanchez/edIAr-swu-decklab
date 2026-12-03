@@ -3,10 +3,10 @@
 **Volatile snapshot. Not merge evidence.** The 101 guide does not depend on
 this page.
 
-- Last updated: 2026-12-03.
-- Verified commit: `c6048af` (`main`).
-- Last validation: local link check and `factory check --allow-skip` on
-  2026-12-03.
+- Last updated: 2026-12-04.
+- Verified commit: `f4b42cf` (`main`).
+- Last validation: main CI on `f4b42cf`; local link check and
+  `factory check --allow-skip` on 2026-12-04.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
 - Stale after: 7 days without validation, or immediately when a listed PR
@@ -17,32 +17,29 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) + SWU integration (#12) |
+| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) + SWU integration (#12) + P0-2 parity (#13) |
 | #12 `spike/swu-integration` | merged | SWU backlog, oracle runner and cases |
-| #13 `factory/legality-parity` | open | P0-2 product fix |
+| #13 `factory/legality-parity` | merged | P0-2 product fix: Deck/CardIndex parity |
+| `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Counts
 
-| Ref | Factory tests | Product tests | CLI lines |
-|---|---:|---:|---:|
-| `main` | 155 | 84 | 1,590 |
-| #12 | 155 | 84 | 1,590 |
-| #13 | 114 (pre-rebase) | 88 | — |
+| Ref | Factory tests | Product tests |
+|---|---:|---:|
+| `main` | 155 | 107 |
+| #13 (merged) | 155 | 107 |
 
 ## Oracle
 
 - Cases: 4.
-- On `main` (without the P0-2 fix): **3/4 red** (`leader-count-2`,
-  `unit-in-leader-slot`, `secondleader`).
-- With #13: **4/4 green**.
+- On `main`: **4/4 green**.
 - Frozen by `human: @edysanchez, 2026-12-03` after reviewing `rules.md` and
   `data-sources.md`; the oracle is a merge gate.
-- T3 packets evaluate the oracle: **3/4 FAIL** on `main`, **4/4 PASS** with
-  #13.
+- T3 packets evaluate the oracle: **4/4 PASS** on `main`.
 
 ## Next
 
-1. Rebase #13 on `main` and finish the review fixes.
+1. Start `legality-policy` (P1-20) with WIP=1.
 2. Run the P0-2 pilot and record metrics.
 3. Decide go/no-go for product 0.1.
 

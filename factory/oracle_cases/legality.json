@@ -1,6 +1,6 @@
 {
   "fixture": "skills/swu-review/tests/fixtures/poggle-blue-endor/deck.json",
-  "frozen_by": "human: edy, 2026-12-03",
+  "frozen_by": "human: @edysanchez, 2026-12-03; reviewed rules.md and data-sources.md",
   "cases": [
     {
       "id": "leader-count-2",

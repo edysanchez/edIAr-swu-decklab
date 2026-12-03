@@ -35,7 +35,8 @@ this page.
 - Against `main` without the P0-2 fix: **3/4 red** (`leader-count-2`,
   `unit-in-leader-slot`, `secondleader`).
 - With #13: **4/4 green**.
-- Frozen by `human: edy, 2026-12-03`; the oracle is a merge gate.
+- Frozen by `human: @edysanchez, 2026-12-03` after reviewing `rules.md` and
+  `data-sources.md`; the oracle is a merge gate.
 - T3 packets evaluate the oracle: **3/4 FAIL** on #12 alone, **4/4 PASS** with
   #13.
 

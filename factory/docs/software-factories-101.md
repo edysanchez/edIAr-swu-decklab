@@ -94,11 +94,10 @@ A factory attacks that bottleneck with:
 +--------------------------------------------------------------+
 ```
 
-The **factory** does not change a single deck verdict. It organizes how that
-verdict is verified and recorded. Deleting `factory/` removes the workflow
-tooling, not the skill's domain logic; the product skill still runs its own
-tests. That is the intended boundary, not a claim that every command path is
-identical after deletion.
+The **factory does not review decks**. It manages changes to the skill that
+does. Deleting `factory/` removes development tooling, not deck analysis; the
+skill still produces its own reports. That is the intended boundary, not a
+claim that every command path is identical after deletion.
 
 ## 4. The flow, step by step
 

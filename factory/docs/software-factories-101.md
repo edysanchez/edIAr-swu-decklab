@@ -18,6 +18,11 @@ of factories, orchestrators, or agents is required.
 | **Core** | `factory/factory.py`, `backlog.example.json`, `README.md`, this guide, `tests/test_factory.py` | Backlog, worktrees, checks, packet, process gates |
 | **Integration** | `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, product fixtures | Project-specific queue, oracle and expected values |
 | **Product** | `skills/swu-review/**` | Domain code, tests and schema |
+| **CI** | `.github/workflows/`, `docs/ci.md` | Required checks on a clean clone; workflow triggers and baselines |
+| **Data** | `data/`, `skills/data` | Local card cache; never tracked or redistributed |
+| **Human governance** | backlog statuses, `frozen_by`, merge | Scope, tier, freeze, review and merge decisions |
+| **Artifacts** | worktrees, packets, `factory/metrics.log` | Local or disposable evidence, not the product |
+| **External runners** | `factory/oracle.py`, product fetchers, live data jobs | Pluggable execution outside the core; never imported by it |
 
 Examples using `legality-parity`, `Poggle`, `origin/main`, `/tmp/opencode` or
 `data/` are **SWU integration examples**, not core requirements. Paths, remotes,
@@ -216,6 +221,19 @@ Boundaries:
   non-zero;
 - pre-existing user changes in a worktree are out of scope.
 
+The lock is a file named `.factory-backlog.lock` next to the **resolved**
+backlog target, so a symlink and its target share the same lock. The same lock
+serializes `new`, `review` and `done`. It is an exclusive `flock`:
+
+- acquired before loading the backlog and held through the save/rollback;
+- released when the process exits; there is no stale-lock timeout;
+- the lock file itself may remain, but an unlocked file is harmless;
+- there is no PID/owner file and no wait timeout; a second process blocks and
+  prints a waiting message;
+- manual edits to the backlog are not detected and can still race;
+- a crash can leave a worktree/branch behind; the lock is released, but cleanup
+  is manual.
+
 ### 4.3 Design and oracle
 
 - **quick review (T0/T1):** the acceptance test is enough.
@@ -231,11 +249,13 @@ Boundaries:
 | Item state | Oracle in the packet? | Packet if it does not pass |
 |---|---|---|
 | No cases declared, not T3 | No | `check` only |
-| Cases declared | Yes, required | NOT RUN / FAIL / ERROR |
-| T3, cases declared or not | Yes, required | T3 without cases is NOT RUN |
+| No cases declared, T3 | Yes, required | **NOT RUN** (T3 policy; no evidence) |
+| Cases declared, not T3 | Yes, required | NOT RUN / FAIL / ERROR |
+| Cases declared, T3 | Yes, required | NOT RUN / FAIL / ERROR |
+| T3 passing, `frozen_by` still `proposed...` | Yes, required | **NOT RUN** unless `--allow-unfrozen` |
 | Manual oracle outside the packet | No | Does not change the packet gate |
 | Runner or data unavailable | Yes, if required | NOT RUN or ERROR, never PASS |
-| T3 passing with `frozen_by: proposed...` | Yes, required | NOT RUN unless `--allow-unfrozen` |
+| Foreign worktree | Depends on the item | NOT RUN; never green |
 
 An oracle that the **packet runs** must pass. An item without cases does not run
 one in the packet; a manual `factory oracle` run is advisory and must not be
@@ -292,13 +312,18 @@ The command succeeds when the test itself is red:
 
 | `prove-red` exit | Meaning | Proof |
 |---|---|---|
-| `0` | `PROVED_RED`: the test fails on base | Good |
-| `1` | `NOT_PROVED`: the test passes on base | It does not reproduce the bug |
-| `3` | ERROR: fixture, base, copy or test execution failed | Fix the proof |
+| `0` | The test command failed on base | `PROVED_RED` **only** if the failure is the intended assertion |
+| `1` | `NOT_PROVED`: the test passed on base | It does not reproduce the bug |
+| `3` | ERROR: fixture, base, copy or execution setup failed | Fix the proof |
 
-The test must import only code that exists on the base. A test that fails with
-an `ImportError` is red, but not behavioural evidence. If everything is already
-green, you have not written the right test.
+`prove-red` returns `0` for any non-zero test exit, so inspect the output. An
+`ImportError`, setup error or fixture error is **not** `PROVED_RED`; treat it as
+`ERROR`/`NOT_RED` even if the command exits zero. `NOT_RED` means the test did
+not run to the intended assertion. A machine-readable classification is future
+work.
+
+The test must import only code that exists on the base. If everything is
+already green, you have not written the right test.
 
 ### 4.5 Implementation
 
@@ -364,11 +389,15 @@ or the evidence for the reviewer.
 
 #### Packet safety
 
-The packet is **not redacted automatically**. It can contain committed and
-uncommitted diffs, file paths, branch names, test output, fixture content and
-environment details. Before sharing it:
+No secret scanning or redaction is implemented in this spike. Packet safety is
+**manual and advisory**, not a guarantee; a scanner is future work.
 
-- do not include secrets, tokens, personal data or private paths;
+The packet can contain committed and uncommitted diffs, file paths, branch
+names, test output, fixture content, private URLs, signed URLs, CI logs and
+infrastructure identifiers. Before sharing it:
+
+- do not include secrets, tokens, personal data, private URLs, signed URLs, CI
+  logs or infrastructure identifiers;
 - review the diff and failure output;
 - write it to a private location with `--out`; treat the default stdout as
   sensitive;
@@ -430,12 +459,18 @@ table wins.
 | All required checks pass; oracle not required, or required oracle pass and frozen | PASS | PASS | 0 | Yes, subject to human review |
 | Required check fails, or an oracle the packet ran fails | FAIL | FAIL | 1 | No |
 | Required check skipped, required oracle absent or unfrozen, `--no-check`, `--no-oracle`, or foreign worktree | SKIP / NOT RUN | NOT RUN | 2 | No, unless the specific waiver applies |
+| Required check SKIP + `--allow-skip`; required oracle evidence present and passing | PASS WITH WAIVER | PASS WITH WAIVER | 0 | Yes, only with explicit human approval and the waiver recorded |
+| T3 oracle pass + `--allow-unfrozen` while `frozen_by` is proposed | PASS (freeze waived) | PASS (shadow) | 0 | No; shadow/local only, not domain approval |
 | Malformed config, missing path, runner crash or invalid JSON | ERROR | ERROR | 3 | No |
 
 Status vocabulary:
 
 - **PASS**: every required check and required oracle case passed. An item with
   no declared cases needs only `check`; that is still PASS.
+- **PASS WITH WAIVER**: a required check was `SKIP`, `--allow-skip` was used,
+  and required oracle evidence is present and passing. It is a deliberate
+  exception, not a default green. Merge only with explicit human approval and
+  the waiver recorded in the PR.
 - **FAIL**: a required check failed, or an oracle the packet ran failed.
 - **SKIP**: a check could not run. `SKIP` is not `PASS`.
 - **NOT RUN**: required evidence was not produced (`--no-check`, `--no-oracle`,
@@ -450,12 +485,32 @@ Status vocabulary:
 Waivers:
 
 - `--allow-skip` turns a `SKIP` **check** into PASS WITH WAIVER. It never covers
-  a required oracle.
+  a required oracle. A waivered packet is mergeable only with explicit human
+  approval, and the waiver must be recorded in the PR.
 - `--allow-unfrozen` waives only the T3 freeze check. It never covers a red
-  oracle or an ERROR.
+  oracle or an ERROR, and it is not a domain sign-off or a merge decision.
 - `--no-check` and `--no-oracle` are explicit NOT RUN, not waivers.
 - A foreign worktree is never green; its base gate is NOT RUN, raised to FAIL or
   ERROR if a check or oracle already failed.
+
+#### Why a packet is NOT RUN
+
+The final packet collapses several source states into `NOT RUN`. The detailed
+Check and Oracle lines retain the cause:
+
+| Source state | Typical cause | Where the reason appears |
+|---|---|---|
+| `SKIP` | a test skipped or a tool is missing | check table + summary detail |
+| `NOT INSTALLED` | oracle runner or cases absent | `Oracle:` line |
+| `NOT REQUESTED` | `--no-check` or `--no-oracle` | gate / `Oracle:` line |
+| `NOT RUN` | required oracle has no cases, missing data, or is unfrozen | `Oracle:` detail |
+| `NOT RUN` (foreign) | branch is not `factory/<id>` | provenance warning + gate |
+| `ERROR` | malformed config, runner crash, invalid JSON | error detail |
+
+A structured machine-readable reason code is **not implemented** in this spike;
+the packet and `check --json` expose the status and detail, not a stable code.
+Treat the detailed line as authoritative and do not infer the cause from the
+final `NOT RUN` alone.
 
 ### 4.10.1 Command matrix
 
@@ -479,7 +534,9 @@ cases, and T3 items must have one; `--no-check`, `--no-oracle` on those items,
 and a red oracle are never green. `new` preflights and rolls back on failure.
 `review` moves `doing -> review`; `done` moves `review -> done`, removes the
 worktree and branch, and records a metrics line. `prove-red` exits `0` when the
-test is red on the base and `1` when it passes there.
+test command fails on the base; only an intended assertion failure is
+`PROVED_RED`. Inspect the output: an import/setup/fixture failure is not proof.
+It exits `1` when the test passes on the base.
 
 ### 4.11 Close and learn
 
@@ -538,14 +595,20 @@ them with the domain expectation.
 `data_touch: true` marks the item for the manual live case. The data guard runs
 in every `check`, not only for data-touching items.
 
-Tier assignment and escalation:
+Tier assignment and escalation is based on **behaviour and domain truth**, not
+on file location:
 
-- a human assigns the initial tier;
-- use the **highest** tier that applies to any touched area;
-- reassess when scope, affected behaviour, schema, legality or data changes;
-- an agent may propose a tier change, but a human approves it;
-- do not lower a tier unilaterally after implementation starts;
-- a T3/T4 area pulled into a smaller item raises the item to that tier.
+- **T3** when the item changes domain truth, legality, rules, expected oracle
+  values or public data semantics.
+- **T2** when the item changes engine behaviour but not the domain truth
+  (differential tests/council still apply).
+- **T1/T0** when the item is type-only, docs, tests or an internal refactor
+  with no behaviour change, even if it touches a file that also contains T3
+  code.
+- If a change is ambiguous or cross-cutting, use the highest applicable tier.
+- A human assigns the initial tier and approves changes; an agent may propose,
+  but must not lower a tier unilaterally. Reassess when scope, behaviour,
+  schema, legality or data changes.
 
 Humans approve the design and the merge. Agents implement, run checks and
 assemble evidence. **Agents never merge.** There is no separate autonomy scale
@@ -637,8 +700,11 @@ Definitions:
   excluded. Record the unit (hours/days).
 - **review_minutes**: active human minutes from packet handoff to merge; not
   elapsed time.
-- **ci_first_pass**: `yes` if the first CI run on the commit presented for
-  review is green; `no` if it needs changes; `?` if no PR/CI exists yet.
+- **ci_first_pass**: `yes` if the first **completed** CI run for the
+  `PR_HEAD_SHA` is green **after the PR is marked ready for review**. Draft
+  runs, reruns on the same SHA, and runs before `ready for review` do not
+  count. A new commit or rebase resets the metric. Use `?` when no PR/CI
+  exists; record infrastructure failures separately, not as `no`.
 - **rework_commits**: commits added after the first human review, excluding
   merge commits.
 - **escaped_defects**: defects found after merge and linked to this item.

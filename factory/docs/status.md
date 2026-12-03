@@ -1,7 +1,14 @@
 # Factory status
 
-**Volatile. Not part of the contract.** Last updated: 2026-12-03.
-Owner: repository maintainer. Update on merge, freeze or scope change.
+**Volatile snapshot. Not part of the contract.** The 101 guide does not depend
+on this page.
+
+- Last updated: 2026-12-03.
+- Verified commit: `6ead137` (`main`).
+- Last validation: local link check on 2026-12-03.
+- Owner: repository maintainer.
+- Update trigger: merge, freeze, PR state change or scope change.
+- Stale after: 7 days, or immediately when a listed PR merges/closes.
 
 ## Branches and PRs
 

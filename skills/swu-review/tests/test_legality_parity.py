@@ -278,6 +278,36 @@ class LegalityParityTest(unittest.TestCase):
         self.addCleanup(path.unlink)
         self.assert_both_illegal_path(path, "leader")
 
+    def test_text_duplicate_leader_is_illegal_in_both(self):
+        content = SYNTHETIC_TEXT_DECK.read_text(encoding="utf-8").replace(
+            "1 | Synthetic Leader | Prime",
+            "1 | Synthetic Leader | Prime\n1 | Synthetic Leader | Prime",
+            1,
+        )
+        path = write_text(content)
+        self.addCleanup(path.unlink)
+        self.assert_both_illegal_path(path, "leader")
+
+    def test_text_duplicate_base_is_illegal_in_both(self):
+        content = SYNTHETIC_TEXT_DECK.read_text(encoding="utf-8").replace(
+            "1 | Synthetic Base | Endor",
+            "1 | Synthetic Base | Endor\n1 | Synthetic Base | Endor",
+            1,
+        )
+        path = write_text(content)
+        self.addCleanup(path.unlink)
+        self.assert_both_illegal_path(path, "base")
+
+    def test_text_malformed_leader_is_illegal_in_both(self):
+        content = SYNTHETIC_TEXT_DECK.read_text(encoding="utf-8").replace(
+            "1 | Synthetic Leader | Prime",
+            "1 | Totally Fake Leader | Nope\n1 | Synthetic Leader | Prime",
+            1,
+        )
+        path = write_text(content)
+        self.addCleanup(path.unlink)
+        self.assert_both_illegal_path(path, "leader")
+
     def test_flat_leader_count_two_is_illegal_in_both(self):
         self.assert_both_illegal(synthetic_flat_deck(2), "leader")
 
@@ -301,6 +331,16 @@ class LegalityParityTest(unittest.TestCase):
         deck = load_case()
         deck["secondleader"] = {}
         self.assert_both_illegal(deck, "secondleader")
+
+    def test_malformed_key_is_illegal_in_both(self):
+        deck = synthetic_swudb_deck()
+        deck["leader"] = {"key": None, "count": 1}
+        self.assert_both_illegal(deck, "leader")
+
+    def test_zero_count_is_illegal_in_both(self):
+        deck = load_case()
+        deck["mainDeck"][0]["count"] = 0
+        self.assert_both_illegal(deck, "resolve")
 
 
 if __name__ == "__main__":

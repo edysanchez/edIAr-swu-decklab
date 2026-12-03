@@ -14,9 +14,10 @@ from typing import Any, Dict, Tuple
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import deck_model as dm
 import swu_cards as sc
 from card_resolver import CardIndex
-from validate_deck import load_deck, resolve_card, calculate_aspect_penalty
+from validate_deck import calculate_aspect_penalty
 
 
 def analyze_deck(deck_path: str | Path, verbose: bool = True) -> Dict[str, Any]:
@@ -29,7 +30,8 @@ def analyze_deck(deck_path: str | Path, verbose: bool = True) -> Dict[str, Any]:
     index = CardIndex(card_db)
 
     try:
-        deck = load_deck(deck_path)
+        content = Path(deck_path).read_text(encoding="utf-8")
+        deck = dm.build_deck(content, index)
     except Exception as e:
         print(f"ERROR: Failed to load deck: {e}", file=sys.stderr)
         sys.exit(1)
@@ -38,15 +40,16 @@ def analyze_deck(deck_path: str | Path, verbose: bool = True) -> Dict[str, Any]:
         print(f"Analyzing: {deck_path}")
         print("=" * 60)
     
-    leader_key = resolve_card(deck.get('leader'), card_db, index)
-    base_key = resolve_card(deck.get('base'), card_db, index)
+    leader_entry = next((entry for entry in deck.leaders if entry.resolved), None)
+    base_entry = next((entry for entry in deck.bases if entry.resolved), None)
+    leader_key = leader_entry.identity if leader_entry else None
+    base_key = base_entry.identity if base_entry else None
     
     deck_cards: Dict[Tuple[str, str], int] = {}
-    for entry in deck.get('deck', []):
-        key = resolve_card(entry, card_db, index)
+    for entry in deck.main:
+        key = entry.identity
         if key:
-            count = entry.get('count', 1) if isinstance(entry, dict) else 1
-            deck_cards[key] = deck_cards.get(key, 0) + count
+            deck_cards[key] = deck_cards.get(key, 0) + entry.count
     
     N = sum(deck_cards.values())
     

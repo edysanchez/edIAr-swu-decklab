@@ -25,8 +25,10 @@ SCRIPTS_DIR = TESTS_DIR.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import analysis  # noqa: E402
+import deck_model as dm  # noqa: E402
 import swu_cards  # noqa: E402
 import validate_deck  # noqa: E402
+from card_resolver import CardIndex  # noqa: E402
 
 FIXED_TIME = "2026-01-01T00:00:00Z"
 
@@ -158,6 +160,24 @@ class LegalityParityTest(unittest.TestCase):
 
     def assert_both_legal(self, deck):
         self._assert_legal(self._run_both(deck))
+
+    def test_deck_model_preserves_zones_and_resolution(self):
+        card_db = swu_cards.load_swu_cards(SYNTHETIC_CARD_DB)
+        index = CardIndex(card_db)
+
+        case = dm.build_deck(
+            SYNTHETIC_CASE_DECK.read_text(encoding="utf-8"), index
+        )
+        self.assertEqual(case.format, "case")
+        self.assertEqual(len(case.leaders), 1)
+        self.assertEqual(len(case.bases), 1)
+        self.assertFalse(case.unresolved)
+        self.assertEqual(case.leaders[0].count, 1)
+        self.assertEqual(case.leaders[0].identity, ("Synthetic Leader", "Prime"))
+
+        swudb = dm.build_deck(json.dumps(synthetic_swudb_deck()), index)
+        self.assertEqual(swudb.format, "swudb_json")
+        self.assertEqual(swudb.leaders[0].identity, ("Synthetic Leader", "Prime"))
 
     def test_case_deck_is_legal_in_both(self):
         self.assert_both_legal(load_case())

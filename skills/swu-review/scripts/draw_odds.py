@@ -23,10 +23,10 @@ from typing import Dict, List, Optional, Tuple, TypedDict
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import deck_model as dm
 import swu_cards as sc
 from card_resolver import CardIndex
 from infrastructure.card_repository import CardData
-from validate_deck import load_deck as validate_load_deck, resolve_card
 
 DECK_SIZE = 50
 OPEN_HAND = 6
@@ -84,8 +84,9 @@ def load_deck(
         except Exception:
             card_db = {}
 
-    deck = validate_load_deck(path)
+    content = Path(path).read_text(encoding="utf-8")
     index = CardIndex(card_db)
+    deck = dm.build_deck(content, index)
 
     # Build identity groups (name+subtitle)
     groups: Dict[Tuple[str, str], CardGroup] = defaultdict(
@@ -102,20 +103,16 @@ def load_deck(
     )
 
     # Process main deck only (exclude leader/base)
-    for card in deck.get('deck', []):
-        key = resolve_card(card, card_db, index)
-        count = card.get('count', 1) if isinstance(card, dict) else 1
+    for entry in deck.main:
+        key = entry.identity
+        count = entry.count
         if not key:
-            # try to use name/subtitle from card
-            if isinstance(card, dict) and 'name' in card:
-                name = card['name']
-                subtitle = card.get('subtitle', '') or ''
-                full = f"{name} - {subtitle}" if subtitle else name
+            name = str(entry.ref.get("name", ""))
+            subtitle = str(entry.ref.get("subtitle", "") or "")
+            if name:
                 groups[(name, subtitle)]["count"] += count
                 groups[(name, subtitle)]["name"] = name
                 groups[(name, subtitle)]["subtitle"] = subtitle
-                if full not in [g["name"] for g in groups.values()]:  # keep simple
-                    pass
             continue
 
         name, subtitle = key

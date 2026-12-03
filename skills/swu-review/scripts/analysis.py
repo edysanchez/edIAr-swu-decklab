@@ -27,11 +27,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import constants as C
-import deck_structure as ds
+import deck_model as dm
 import swu_cards as sc
-from card_resolver import CardIndex, Resolved, UnresolvedCard
+from card_resolver import CardIndex, Resolved
 from draw_odds import p_at_least_one
-from validate_deck import load_deck
 from domain.services.aspect_penalty_service import AspectPenaltyResult, AspectPenaltyService
 from infrastructure.card_db_repository import CardDBRepository
 from infrastructure.card_repository import CardData, CardRepository
@@ -102,29 +101,6 @@ def _db_meta(
         "schema_hash": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
         "cards": len(card_db),
     }
-
-
-def _resolve_ref(
-    index: CardIndex,
-    ref: Any,
-    zone: str,
-    unresolved: List[Dict[str, Any]],
-) -> Optional[Resolved]:
-    try:
-        return index.resolve(ref)
-    except UnresolvedCard as exc:
-        safe_ref = ref if isinstance(ref, dict) else {"value": ref}
-        unresolved.append({"zone": zone, "ref": safe_ref, "reason": exc.reason})
-        return None
-
-
-def _entry_count(entry: Any) -> int:
-    if not isinstance(entry, dict):
-        return 1
-    try:
-        return int(entry.get("count", 1))
-    except (TypeError, ValueError):
-        return 1
 
 
 def _card_ref(
@@ -230,14 +206,9 @@ def _sheet(
 def _zone_check(
     zone: str,
     resolved: Optional[Resolved],
-    counts: Optional[List[int]],
+    counts: List[int],
 ) -> Tuple[bool, str]:
     """Return (ok, detail) for "exactly one leader/base, count 1"."""
-    if counts is None:
-        if resolved is None:
-            return False, f"No {zone} found or {zone} could not be resolved"
-        return True, f"Exactly one {zone}"
-
     if not counts:
         return False, f"No {zone} found or {zone} could not be resolved"
     if len(counts) > 1:
@@ -256,7 +227,7 @@ def _legality(
     side_counts: "Counter[Tuple[str, str]]",
     unresolved: List[Dict[str, Any]],
     card_db: Dict[Tuple[str, str], CardData],
-    structure: ds.DeckStructure,
+    deck: dm.Deck,
 ) -> Dict[str, Any]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -273,17 +244,17 @@ def _legality(
         f"{len(unresolved)} unresolved card reference(s)" if unresolved else "All card references resolved",
     )
 
-    leader_counts = [entry.count for entry in structure.leaders]
-    base_counts = [entry.count for entry in structure.bases]
+    leader_counts = [entry.count for entry in deck.leaders]
+    base_counts = [entry.count for entry in deck.bases]
     leader_ok, leader_detail = _zone_check("leader", leader, leader_counts)
     base_ok, base_detail = _zone_check("base", base, base_counts)
     check("leader", leader_ok, leader_detail)
     check("base", base_ok, base_detail)
     check(
         "secondleader",
-        not structure.secondleader,
+        not deck.secondleader,
         "No secondleader field"
-        if not structure.secondleader
+        if not deck.secondleader
         else "secondleader is not legal in Premier",
     )
     check(
@@ -792,8 +763,6 @@ def build_analysis(
     deck_path = Path(deck_path)
     content = deck_path.read_text(encoding="utf-8")
     input_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    structure = ds.parse_structure(content)
-    deck_format = structure.format
 
     if card_db_path is None:
         card_db_path = C.CARD_DB_PATH
@@ -802,30 +771,34 @@ def build_analysis(
     card_repository = CardDBRepository(card_db)
     index = CardIndex(card_db)
 
-    deck = load_deck(deck_path)
-    unresolved: List[Dict[str, Any]] = []
+    model = dm.build_deck(content, index)
+    deck_format = model.format
+    unresolved: List[Dict[str, Any]] = [
+        {"zone": entry.zone, "ref": entry.ref, "reason": entry.unresolved_reason}
+        for entry in model.unresolved
+    ]
 
-    leader = _resolve_ref(index, deck.get("leader"), "leader", unresolved)
-    base = _resolve_ref(index, deck.get("base"), "base", unresolved)
+    leader_entry = next((entry for entry in model.leaders if entry.resolved), None)
+    base_entry = next((entry for entry in model.bases if entry.resolved), None)
+    leader = leader_entry.resolved if leader_entry else None
+    base = base_entry.resolved if base_entry else None
 
     main_counts: Counter[Tuple[str, str]] = Counter()
-    for entry in deck.get("deck", []):
-        count = max(1, _entry_count(entry))
-        resolved = _resolve_ref(index, entry, "main", unresolved)
-        if resolved:
-            main_counts[resolved.key] += count
+    for entry in model.main:
+        key = entry.resolved.key if entry.resolved else None
+        if key:
+            main_counts[key] += entry.count
 
     side_counts: Counter[Tuple[str, str]] = Counter()
-    for entry in deck.get("sideboard", []):
-        count = max(1, _entry_count(entry))
-        resolved = _resolve_ref(index, entry, "sideboard", unresolved)
-        if resolved:
-            side_counts[resolved.key] += count
+    for entry in model.sideboard:
+        key = entry.resolved.key if entry.resolved else None
+        if key:
+            side_counts[key] += entry.count
 
     n = sum(main_counts.values())
     db = _db_meta(card_db_path, card_db)
     legality = _legality(
-        leader, base, main_counts, side_counts, unresolved, card_db, structure
+        leader, base, main_counts, side_counts, unresolved, card_db, model
     )
     legality["aspect_penalty"] = _aspect_penalty(leader, base, main_counts, card_repository)
     composition = _composition(main_counts, card_db, db["data_as_of"], cm_index)
@@ -839,15 +812,15 @@ def build_analysis(
         provided_aspects.update(base.card.get("aspects") or [])
 
     cards: List[Dict[str, Any]] = []
-    if leader:
+    if leader and leader_entry:
         cards.append(_sheet(
             leader.key, leader.card, "leader",
-            max(1, _entry_count(deck.get("leader"))), provided_aspects,
+            leader_entry.count, provided_aspects,
         ))
-    if base:
+    if base and base_entry:
         cards.append(_sheet(
             base.key, base.card, "base",
-            max(1, _entry_count(deck.get("base"))), provided_aspects,
+            base_entry.count, provided_aspects,
         ))
     for key, copies in main_counts.items():
         cards.append(_sheet(key, card_db[key], "main", copies, provided_aspects))
@@ -877,8 +850,8 @@ def build_analysis(
             "n": n,
         },
         "deck": {
-            "leader": _card_ref(leader, _entry_count(deck.get("leader"))),
-            "base": _card_ref(base, _entry_count(deck.get("base"))),
+            "leader": _card_ref(leader, leader_entry.count if leader_entry else 1),
+            "base": _card_ref(base, base_entry.count if base_entry else 1),
             "main_deck": [
                 _deck_entry(key, card_db[key], copies)
                 for key, copies in sorted(main_counts.items())

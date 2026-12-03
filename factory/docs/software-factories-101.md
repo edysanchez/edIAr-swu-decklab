@@ -11,6 +11,19 @@ of factories, orchestrators, or agents is required.
 > [`vocabulary.md`](vocabulary.md); it is reference only, not an alias
 > mechanism.
 
+### Core vs integration
+
+| Layer | Files | Responsibility |
+|---|---|---|
+| **Core** | `factory/factory.py`, `backlog.example.json`, `README.md`, this guide, `tests/test_factory.py` | Backlog, worktrees, checks, packet, process gates |
+| **Integration** | `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, product fixtures | Project-specific queue, oracle and expected values |
+| **Product** | `skills/swu-review/**` | Domain code, tests and schema |
+
+Examples using `legality-parity`, `Poggle`, `origin/main`, `/tmp/opencode` or
+`data/` are **SWU integration examples**, not core requirements. Paths, remotes,
+base branches and worktree roots are configurable; see
+[`../README.md`](../README.md).
+
 ## 1. What is a software factory?
 
 A **software factory** is a repeatable way to turn a request into verified
@@ -76,9 +89,11 @@ A factory attacks that bottleneck with:
 +--------------------------------------------------------------+
 ```
 
-The **factory** does not change a single deck verdict. If you delete
-`factory/`, the skill still works exactly the same. That is the proof that it is
-meta-work, not the product.
+The **factory** does not change a single deck verdict. It organizes how that
+verdict is verified and recorded. Deleting `factory/` removes the workflow
+tooling, not the skill's domain logic; the product skill still runs its own
+tests. That is the intended boundary, not a claim that every command path is
+identical after deletion.
 
 ## 4. The flow, step by step
 
@@ -140,6 +155,9 @@ flowchart TD
     M --> N["Cleanup worktree/branch + item done + metrics"]
 ```
 
+The diagrams are illustrative. §4.10 contains the authoritative gate and exit
+reference; if the prose and the matrix disagree, the matrix wins.
+
 ### 4.1 Intake
 
 An item enters the backlog only when it is **ready**:
@@ -149,8 +167,9 @@ An item enters the backlog only when it is **ready**:
 - acceptance test;
 - an oracle row for T3; other tiers may declare one;
 - a risk tier and a priority (`now`, `next`, `later`);
-- a milestone and the current blocker, if any;
-- not blocked.
+- a milestone and the current blocker in `notes`, if any;
+- no `blocked` status: keep a blocked item out of the ready queue, or leave it
+  `ready` with an explicit blocker note. Do not start it.
 
 ```bash
 python3 factory/factory.py list
@@ -159,9 +178,11 @@ python3 factory/factory.py show legality-parity
 
 ### 4.2 Start
 
-Run queue commands from the **control worktree**. During the spike, set
-`FACTORY_CONTROL` to it; after the factory lands on `main`, the first
-`git worktree list --porcelain` entry is the control.
+Run queue commands from the **control worktree**. The durable way is to set
+`FACTORY_CONTROL` explicitly. If it is unset, the first
+`git worktree list --porcelain` entry is used as a fallback; that ordering is an
+operational convention, not a stable identity, so do not rely on it for
+automation or scripts. If the set of worktrees changes, set `FACTORY_CONTROL`.
 
 ```bash
 export FACTORY_CONTROL=/path/to/control
@@ -180,9 +201,20 @@ This creates:
   skip);
 - the item marked as `doing`.
 
-`new` is transactional: it preflights the branch, worktree, base and backlog,
-and rolls back the worktree, branch, data link and queue status if any step
-fails.
+`new` is transactional **within one invocation**. It preflights the branch,
+worktree, base and backlog, holds a backlog lock, and rolls back the worktree,
+branch, data link and queue status if an ordinary step fails.
+
+Boundaries:
+
+- an existing branch or worktree fails before any mutation;
+- concurrent `new` calls are serialized by the backlog lock, but manual edits
+  to the queue can still race;
+- it is **not crash-safe**: after a kill, power loss or interrupted hook,
+  inspect the worktree, branch and backlog and clean up manually;
+- if rollback itself fails, the command prints recovery commands and exits
+  non-zero;
+- pre-existing user changes in a worktree are out of scope.
 
 ### 4.3 Design and oracle
 
@@ -193,6 +225,39 @@ fails.
   source to `source`). The agent must not change the expected value to make the
   test pass.
 - **human-led design (T4):** the factory only records the decision.
+
+#### When the oracle is required
+
+| Item state | Oracle in the packet? | Packet if it does not pass |
+|---|---|---|
+| No cases declared, not T3 | No | `check` only |
+| Cases declared | Yes, required | NOT RUN / FAIL / ERROR |
+| T3, cases declared or not | Yes, required | T3 without cases is NOT RUN |
+| Manual oracle outside the packet | No | Does not change the packet gate |
+| Runner or data unavailable | Yes, if required | NOT RUN or ERROR, never PASS |
+| T3 passing with `frozen_by: proposed...` | Yes, required | NOT RUN unless `--allow-unfrozen` |
+
+An oracle that the **packet runs** must pass. An item without cases does not run
+one in the packet; a manual `factory oracle` run is advisory and must not be
+presented as packet evidence. Declaring cases makes the oracle required.
+
+#### Who may freeze
+
+The **domain owner** (a human) reviews each `expected` and `source`, then sets a
+non-`proposed` value in `frozen_by`, for example:
+
+```json
+"frozen_by": "human: <name>, <date>"
+```
+
+- The agent may propose cases, mutations and sources, but must not author the
+  expected verdicts or sign `frozen_by`.
+- A change to an existing `expected` value is a separate human-reviewed change.
+  It is never made just to turn the code green.
+- `--allow-unfrozen` is for local or shadow runs only. It is not a merge
+  decision and must be disclosed in the PR if used.
+- A passing run against unfrozen values is **not** domain approval; the packet
+  reports NOT RUN.
 
 Both `oracle` and `packet` run the integration through one CLI contract:
 
@@ -223,11 +288,17 @@ python3 <control>/factory/factory.py prove-red legality-parity \
 ```
 
 `prove-red` copies the test to a temporary worktree at the base and runs it.
-Exit `0` means the test failed on base (good); exit `1` means it passed on base
-and does not reproduce the bug. The test must import only code that exists on
-the base.
+The command succeeds when the test itself is red:
 
-If everything is already green, you have not written the right test.
+| `prove-red` exit | Meaning | Proof |
+|---|---|---|
+| `0` | `PROVED_RED`: the test fails on base | Good |
+| `1` | `NOT_PROVED`: the test passes on base | It does not reproduce the bug |
+| `3` | ERROR: fixture, base, copy or test execution failed | Fix the proof |
+
+The test must import only code that exists on the base. A test that fails with
+an `ImportError` is red, but not behavioural evidence. If everything is already
+green, you have not written the right test.
 
 ### 4.5 Implementation
 
@@ -253,12 +324,18 @@ python3 <control>/factory/factory.py oracle --worktree /tmp/opencode/factory-wor
 A test command that exits `0` with skipped tests is `SKIP`, so the gate is `2`.
 Install `data/` or pass `--allow-skip` explicitly.
 
+The authoritative gate/exit model is the state matrix in §4.10. The bullets
+below explain the intent.
+
 - `check` = mechanical gates: product tests, tooling tests, data-guard, ruff,
   mypy, links.
 - `oracle` = domain gates: both CLIs against the expected values.
-- **For items with oracle cases (T3 always), both must be green.** A green
-  `check` with a red `oracle` blocks. Items without oracle cases only need
-  `check`.
+- **For items with required oracle cases (cases declared, and always T3), both
+  must be green.** A green `check` with a red oracle blocks. Items without a
+  required oracle only need `check`.
+- An item without cases does not run an oracle in the packet. Declaring cases
+  makes the oracle required; a manual `factory oracle` run outside the packet
+  is advisory, not packet evidence.
 - If the change touches data, run the live Poggle case; the local `check` does
   not do it.
 
@@ -285,12 +362,27 @@ The packet contains:
 Use `--base <ref>` to choose the base (default `origin/main`). It is the PR body
 or the evidence for the reviewer.
 
-The gate is fail-closed:
+#### Packet safety
+
+The packet is **not redacted automatically**. It can contain committed and
+uncommitted diffs, file paths, branch names, test output, fixture content and
+environment details. Before sharing it:
+
+- do not include secrets, tokens, personal data or private paths;
+- review the diff and failure output;
+- write it to a private location with `--out`; treat the default stdout as
+  sensitive;
+- clean up temporary packet files when they are no longer needed;
+- if the packet is attached to a PR, assume it is public.
+
+The packet-specific overrides are fail-closed; §4.10 is the authoritative state
+model:
 
 - `--no-check` is `2` (NOT RUN), never green.
 - `--no-oracle` is `2` when the item declares oracle cases or is T3.
 - `--allow-skip` waives `SKIP` checks, never the oracle.
-- A red oracle is `1` for every item, not only T3; an oracle `error` is `3`.
+- When the packet runs the oracle, a red result is `1` for every item, not only
+  T3; an oracle `error` is `3`.
 - For T3, a passing oracle is `2` (NOT RUN) while `frozen_by` is still a
   `proposed...` marker. `--allow-unfrozen` waives that check explicitly.
 - A case ID declared by the item but missing from the cases file is `3`.
@@ -328,7 +420,44 @@ gh pr create --base main --head factory/legality-parity \
 - Human review.
 - Human merge; **no auto-merge** for council, domain-sign-off or human-led work.
 
-### 4.10 Command matrix
+### 4.10 Gate and exit model
+
+This table is the authoritative state model. If prose elsewhere disagrees, this
+table wins.
+
+| Condition | Check/oracle status | Packet status | Exit | Merge? |
+|---|---|---|---:|---|
+| All required checks pass; oracle not required, or required oracle pass and frozen | PASS | PASS | 0 | Yes, subject to human review |
+| Required check fails, or an oracle the packet ran fails | FAIL | FAIL | 1 | No |
+| Required check skipped, required oracle absent or unfrozen, `--no-check`, `--no-oracle`, or foreign worktree | SKIP / NOT RUN | NOT RUN | 2 | No, unless the specific waiver applies |
+| Malformed config, missing path, runner crash or invalid JSON | ERROR | ERROR | 3 | No |
+
+Status vocabulary:
+
+- **PASS**: every required check and required oracle case passed. An item with
+  no declared cases needs only `check`; that is still PASS.
+- **FAIL**: a required check failed, or an oracle the packet ran failed.
+- **SKIP**: a check could not run. `SKIP` is not `PASS`.
+- **NOT RUN**: required evidence was not produced (`--no-check`, `--no-oracle`,
+  missing required oracle, T3 unfrozen, missing data, foreign worktree).
+- **NOT INSTALLED**: the integration or runner is absent; the packet reports NOT
+  RUN.
+- **NOT REQUESTED**: verification was skipped by an explicit flag; the packet
+  reports NOT RUN.
+- **ERROR**: the runner or configuration is broken. This is never a domain
+  verdict.
+
+Waivers:
+
+- `--allow-skip` turns a `SKIP` **check** into PASS WITH WAIVER. It never covers
+  a required oracle.
+- `--allow-unfrozen` waives only the T3 freeze check. It never covers a red
+  oracle or an ERROR.
+- `--no-check` and `--no-oracle` are explicit NOT RUN, not waivers.
+- A foreign worktree is never green; its base gate is NOT RUN, raised to FAIL or
+  ERROR if a check or oracle already failed.
+
+### 4.10.1 Command matrix
 
 | Command | Control worktree | Reads backlog | Writes | Exit codes |
 |---|---|---|---|---|
@@ -369,7 +498,7 @@ python3 <control>/factory/factory.py done legality-parity
 ```
 
 `done` removes the worktree and branch, marks the item `done`, and appends one
-metrics line. Fill the review columns by hand:
+metrics line. Fill the review columns by hand; definitions are in §8:
 
 ```text
 date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
@@ -409,6 +538,15 @@ them with the domain expectation.
 `data_touch: true` marks the item for the manual live case. The data guard runs
 in every `check`, not only for data-touching items.
 
+Tier assignment and escalation:
+
+- a human assigns the initial tier;
+- use the **highest** tier that applies to any touched area;
+- reassess when scope, affected behaviour, schema, legality or data changes;
+- an agent may propose a tier change, but a human approves it;
+- do not lower a tier unilaterally after implementation starts;
+- a T3/T4 area pulled into a smaller item raises the item to that tier.
+
 Humans approve the design and the merge. Agents implement, run checks and
 assemble evidence. **Agents never merge.** There is no separate autonomy scale
 in this spike.
@@ -432,6 +570,9 @@ to SWU rules:
 
 It is not the current code. If the expected value comes from the code, the
 oracle is a snapshot of current behaviour, bugs included.
+
+The expected values are frozen by the domain owner; `--allow-unfrozen` is a
+shadow-run override, not domain approval. See §4.3.
 
 ### Unit test vs oracle
 
@@ -490,16 +631,21 @@ One line per item:
 date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
 ```
 
-Why:
+Definitions:
 
-- **lead time**: how long an item takes from ready to merge;
-- **review minutes**: how much human time it consumes;
-- **ci first pass**: whether the PR arrives green or needs cycles;
-- **rework**: commits after the first review;
-- **escaped defects**: bugs that reach `main`;
-- **cost**: tokens and CI minutes.
+- **lead_time**: wall-clock time from `ready` to merge; pause time is not
+  excluded. Record the unit (hours/days).
+- **review_minutes**: active human minutes from packet handoff to merge; not
+  elapsed time.
+- **ci_first_pass**: `yes` if the first CI run on the commit presented for
+  review is green; `no` if it needs changes; `?` if no PR/CI exists yet.
+- **rework_commits**: commits added after the first human review, excluding
+  merge commits.
+- **escaped_defects**: defects found after merge and linked to this item.
+- **cost**: estimated tokens plus CI minutes; state the unit.
 
-Without metrics, the factory is an act of faith.
+Use `?` for unknown values. Do not guess, and do not compare metrics collected
+with different definitions. Without metrics, the factory is an act of faith.
 
 ## 9. Common mistakes
 
@@ -513,6 +659,8 @@ Without metrics, the factory is an act of faith.
 | Mixing factory and product in one PR | No one knows what changed behaviour | One PR, one question |
 | Real card data in fixtures | Legal risk | Synthetic in PR; live in the job |
 | Green check with a red oracle | The check knows nothing about domain truth | Block the merge |
+| Unfrozen oracle pass treated as approval | The expected values were not signed | Freeze first, or record NOT RUN |
+| Relying on worktree order for the control | Ordering is not a stable identity | Set `FACTORY_CONTROL` |
 
 ## 10. FAQ
 
@@ -550,6 +698,10 @@ protected; the oracle is not a required check yet.
 
 ## 11. Where to start
 
+The paths below (`/tmp/opencode`, `origin/main`, `example-path-config`) are
+examples. Replace them with your `FACTORY_CONTROL`, `FACTORY_WORKTREES`,
+remote and item; they are not universal defaults.
+
 From the control worktree:
 
 ```bash
@@ -574,26 +726,8 @@ Files to read:
 The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
 `factory/oracle_cases/legality.json`. The core does not ship them.
 
-## 12. Spike status
+## 12. Status
 
-_Status as of 2026-12-01; branch names and counts drift._
-
-- The core is PR #10 (draft) on `spike/software-factory` (mirrored as
-  `spike/factory-core`); the SWU integration is stacked in PR #12 on
-  `spike/swu-integration`.
-- `main` is protected, but the oracle is not a required check.
-- The core ships an example backlog; the SWU integration ships the real queue.
-- The core has 127 tooling tests and an 8-check verification bundle.
-- `check` and `packet` are fail-closed: `0` PASS, `1` FAIL, `2` NOT RUN,
-  `3` ERROR. `SKIP` is not green unless `--allow-skip` is explicit, and that
-  waiver never covers the oracle.
-- The SWU integration oracle is 2/4 red (`leader-count-2`, `secondleader`);
-  that is the expected result.
-- The expected values are **proposals** (`frozen_by` awaiting human review).
-- The vocabulary is plain: `priority` is `now`/`next`/`later`, `risk` is an
-  internal tier with a process label, and `milestone` uses product names. The
-  old values are in [`vocabulary.md`](vocabulary.md).
-- The CLI is about 1,587 lines; the council recommended about 100 LOC for the
-  production version.
-- The next step is the **P0-2 pilot** (manual or shadow-run). After that, a
-  **synthetic fixture** makes the oracle PR-safe, then CI in advisory mode.
+Current spike status — PRs, branches, counts, oracle state and next steps — is
+tracked in [`status.md`](status.md). It is volatile and explicitly **not part of
+the contract** in this guide.

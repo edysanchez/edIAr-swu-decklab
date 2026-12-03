@@ -1,14 +1,17 @@
 # Factory status
 
-**Volatile snapshot. Not part of the contract.** The 101 guide does not depend
-on this page.
+**Volatile snapshot. Not merge evidence.** The 101 guide does not depend on
+this page.
 
 - Last updated: 2026-12-03.
 - Verified commit: `6ead137` (`main`).
-- Last validation: local link check on 2026-12-03.
-- Owner: repository maintainer.
+- Last validation: local link check and `factory check --allow-skip` on
+  2026-12-03.
+- Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
-- Stale after: 7 days, or immediately when a listed PR merges/closes.
+- Stale after: 7 days without validation, or immediately when a listed PR
+  merges/closes.
+- If stale: do not use this page as merge evidence.
 
 ## Branches and PRs
 
@@ -48,3 +51,11 @@ on this page.
   depend on them.
 - Required-check configuration and external-link schedules are tracked in
   `docs/ci.md`.
+
+## Update checklist
+
+1. Re-run the local link check and `factory check --allow-skip`.
+2. Update the PR/branch table, counts and oracle state.
+3. Update `Last updated` and `Verified commit`.
+4. If a listed PR merged or closed, update immediately and note it in the next
+   merge review.

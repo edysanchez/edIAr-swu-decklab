@@ -1,0 +1,57 @@
+{
+  "fixture": "skills/swu-review/tests/fixtures/poggle-blue-endor/deck.json",
+  "frozen_by": "human: @edysanchez, 2026-12-03; reviewed rules.md and data-sources.md",
+  "cases": [
+    {
+      "id": "leader-count-2",
+      "description": "A leader entry with count 2 is illegal in Premier.",
+      "mutation": {
+        "type": "set_leader_count",
+        "value": 2
+      },
+      "expected": {
+        "validate.valid": false,
+        "analyze.legality.ok": false
+      },
+      "source": "docs/rules.md §Deck structure: exactly one leader"
+    },
+    {
+      "id": "unit-in-leader-slot",
+      "description": "The leader slot must contain a Leader card.",
+      "mutation": {
+        "type": "unit_in_leader_slot"
+      },
+      "expected": {
+        "validate.valid": false,
+        "analyze.legality.ok": false
+      },
+      "source": "docs/rules.md §Deck structure: exactly one leader",
+      "fixture": "deck_swudb.json"
+    },
+    {
+      "id": "leader-in-sideboard",
+      "description": "A leader in the sideboard is not a legal Premier deck.",
+      "mutation": {
+        "type": "leader_in_sideboard"
+      },
+      "expected": {
+        "validate.valid": false,
+        "analyze.legality.ok": false
+      },
+      "source": "docs/rules.md §Deck structure: leaders and bases cannot be in the sideboard"
+    },
+    {
+      "id": "secondleader",
+      "description": "A secondleader field is a Twin Suns export and is illegal in Premier.",
+      "mutation": {
+        "type": "add_secondleader",
+        "value": "ASH_011"
+      },
+      "expected": {
+        "validate.valid": false,
+        "analyze.legality.ok": false
+      },
+      "source": "docs/rules.md §Deck structure: exactly one leader; docs/data-sources.md: secondleader is Twin Suns-only and must be rejected in Premier"
+    }
+  ]
+}

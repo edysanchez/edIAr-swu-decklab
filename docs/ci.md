@@ -8,7 +8,7 @@ that only deterministic, offline checks can become required.
 | Workflow | Trigger | Gate | What it does |
 |---|---|---|---|
 | `tests` | push to `main`, PR to `main` | Required | Data-free `unittest` suite, factory tooling tests, coverage report, no tracked card data |
-| `quality` | push to `main`, PR to `main` | Ruff minimal required; import sorting and complexity advisory; mypy strict required for `domain/` + `infrastructure/`, `scripts/` and `factory/factory.py` | Lint and type checks |
+| `quality` | push to `main`, PR to `main` | Ruff minimal required; import sorting and complexity advisory; mypy strict required for `domain/` + `infrastructure/`, `scripts/`, `factory/factory.py` and `factory/oracle.py` | Lint and type checks |
 | `docs` | PR to `main`; weekly schedule; manual | Local links on PR; external links on schedule | Markdown link check |
 | `live-data` | Weekly schedule; manual | Never a PR gate | Fetch the real catalogue and run the Poggle contract test |
 
@@ -42,7 +42,7 @@ Run the checks that gate a PR:
 python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
-python3 -m mypy factory/factory.py
+python3 -m mypy factory/factory.py factory/oracle.py
 ```
 
 `python3 -m mypy` checks `skills/swu-review/domain/` and
@@ -70,14 +70,14 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 At the time this pipeline was added:
 
 - **Tests:** 84 product tests, 13 Poggle skips without `data/`.
-- **Factory tests:** 127 tooling tests; they need no card data.
+- **Factory tests:** 155 tooling tests; they need no card data.
 - **Coverage:** about 53% with the synthetic suite; no threshold is enforced.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
-- **Ruff advisory:** 50 findings: 12 import-sorting and 38 complexity
+- **Ruff advisory:** 53 findings: 12 import-sorting and 41 complexity
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
   published in the workflow step summary and in a sticky PR comment.
-- **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
-  `factory/factory.py`.
+- **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/`,
+  `factory/factory.py` and `factory/oracle.py`.
 - **Links:** all tracked Markdown local links resolve.
 
 Do not turn these baselines into thresholds until they have been stable for a

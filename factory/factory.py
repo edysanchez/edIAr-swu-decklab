@@ -584,10 +584,13 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
             )
         )
         if (cwd / "factory/factory.py").is_file():
+            targets = ["factory/factory.py"]
+            if (cwd / "factory/oracle.py").is_file():
+                targets.append("factory/oracle.py")
             checks.append(
                 run_check(
                     "mypy-factory",
-                    [sys.executable, "-m", "mypy", "factory/factory.py"],
+                    [sys.executable, "-m", "mypy", *targets],
                     cwd,
                 )
             )

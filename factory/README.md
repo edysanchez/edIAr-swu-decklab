@@ -180,7 +180,7 @@ allows:
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
 | `mypy-scripts` | `python3 -m mypy skills/swu-review/scripts` if available |
-| `mypy-factory` | `python3 -m mypy factory/factory.py` if available |
+| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py` if available |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
@@ -255,13 +255,15 @@ For T3 items, a passing oracle is only green when the cases file has a
 --allow-unfrozen` waives that check explicitly. Every case ID declared by the
 item must exist in the cases file; a missing ID is `3` (ERROR).
 
-The SWU integration's first run is expected to be **red**: `leader-count-2` and
-`secondleader` currently fail. That is not a core bug; it is the product gap the
-oracle exposes.
+The SWU integration's first run is expected to be **red**: `leader-count-2`,
+`unit-in-leader-slot` and `secondleader` fail on `main` before the P0-2 fix.
+That is not a core bug; it is the product gap the oracle exposes. After #13,
+all four cases pass.
 
-**The expected values are proposals, not frozen truth.** A human must review and
-freeze them before the oracle becomes a merge gate. The runner never regenerates
-expected values from the implementation; that would turn the bug into the spec.
+**The expected values are a human freeze, not generated truth.** A human must
+review and re-freeze them whenever a rule or case changes. The runner never
+regenerates expected values from the implementation; that would turn the bug into
+the spec.
 
 ## Risk tiers and human gates
 

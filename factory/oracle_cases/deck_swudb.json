@@ -1,0 +1,102 @@
+{
+  "leader": {
+    "id": "HMW_012",
+    "count": 1
+  },
+  "base": {
+    "id": "HMW_022",
+    "count": 1
+  },
+  "deck": [
+    {
+      "id": "ASH_032",
+      "count": 3
+    },
+    {
+      "id": "HMW_155",
+      "count": 3
+    },
+    {
+      "id": "HMW_156",
+      "count": 3
+    },
+    {
+      "id": "HMW_177",
+      "count": 3
+    },
+    {
+      "id": "HMW_179",
+      "count": 3
+    },
+    {
+      "id": "HMW_182",
+      "count": 3
+    },
+    {
+      "id": "HMW_188",
+      "count": 2
+    },
+    {
+      "id": "HMW_193",
+      "count": 3
+    },
+    {
+      "id": "HMW_194",
+      "count": 3
+    },
+    {
+      "id": "HMW_064",
+      "count": 3
+    },
+    {
+      "id": "HMW_065",
+      "count": 2
+    },
+    {
+      "id": "HMW_067",
+      "count": 3
+    },
+    {
+      "id": "HMW_083",
+      "count": 3
+    },
+    {
+      "id": "HMW_087",
+      "count": 3
+    },
+    {
+      "id": "HMW_092",
+      "count": 2
+    },
+    {
+      "id": "HMW_099",
+      "count": 3
+    },
+    {
+      "id": "LOF_063",
+      "count": 3
+    },
+    {
+      "id": "SEC_069",
+      "count": 2
+    }
+  ],
+  "sideboard": [
+    {
+      "id": "HMW_089",
+      "count": 2
+    },
+    {
+      "id": "LAW_191",
+      "count": 3
+    },
+    {
+      "id": "LAW_202",
+      "count": 2
+    },
+    {
+      "id": "LAW_208",
+      "count": 3
+    }
+  ]
+}

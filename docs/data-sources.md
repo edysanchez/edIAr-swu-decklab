@@ -73,9 +73,12 @@ Three sources are used by this project.
   size and retrieval date. It is not ground truth.
 
 ## Decklist formats
-- SWUDB JSON (export): `leader`, `base`, optional `secondleader`, `deck`
-  (array of `{id: "SET_NUMBER", count: ...}`), `sideboard`. IDs match
-  `Set`+`Number` used by swu-db.
+- SWUDB JSON (export): `leader`, `base`, `deck` (array of
+  `{id: "SET_NUMBER", count: ...}`), `sideboard`. IDs match `Set`+`Number`
+  used by swu-db.
+- `secondleader` is used by SWUDB for Twin Suns decks. It is not part of the
+  Premier shape; a Premier import that contains it must be rejected, not
+  ignored.
 - SWUDB text (Melee/Picklist style): sections `Leader`, `Base`, `MainDeck`,
   `Sideboard`, lines like `3 | Card Name | Subtitle` or similar. The user
   provides these; the parser must not scrape them.

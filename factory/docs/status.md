@@ -4,7 +4,7 @@
 this page.
 
 - Last updated: 2026-12-03.
-- Verified commit: `6ead137` (`main`).
+- Verified commit: `6d050e8` (`main`).
 - Last validation: local link check and `factory check --allow-skip` on
   2026-12-03.
 - Owner: `@edysanchez` (repository maintainer).
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10) + hardening (#14) |
+| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) |
 | #12 `spike/swu-integration` | open, draft | SWU backlog, oracle runner and cases |
 | #13 `factory/legality-parity` | open | P0-2 product fix |
 
@@ -35,12 +35,14 @@ this page.
 - Against `main` without the P0-2 fix: **3/4 red** (`leader-count-2`,
   `unit-in-leader-slot`, `secondleader`).
 - With #13: **4/4 green**.
-- `frozen_by` is still `proposed-by-agent-for-human-review`; the oracle is not
-  yet a merge gate. T3 packets report NOT RUN until a human freezes it.
+- Frozen by `human: @edysanchez, 2026-12-03` after reviewing `rules.md` and
+  `data-sources.md`; the oracle is a merge gate.
+- T3 packets evaluate the oracle: **3/4 FAIL** on #12 alone, **4/4 PASS** with
+  #13.
 
 ## Next
 
-1. Freeze the oracle and merge #12.
+1. Merge #12 (oracle frozen).
 2. Finish #13 (regression test and shared-model scope).
 3. Run the P0-2 pilot and record metrics.
 4. Decide go/no-go for product 0.1.

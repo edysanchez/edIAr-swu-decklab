@@ -257,18 +257,27 @@ def _legality(
         if not deck.secondleader
         else "secondleader is not legal in Premier",
     )
-    check(
-        "leader_type",
-        leader is None or leader.card.get("type") == "Leader",
-        "Leader slot contains a Leader" if leader is None or leader.card.get("type") == "Leader"
-        else "Leader slot does not contain a Leader",
-    )
-    check(
-        "base_type",
-        base is None or base.card.get("type") == "Base",
-        "Base slot contains a Base" if base is None or base.card.get("type") == "Base"
-        else "Base slot does not contain a Base",
-    )
+    if leader is None:
+        leader_type_ok = True
+        leader_type_detail = "Not checked: no leader"
+    elif leader.card.get("type") == "Leader":
+        leader_type_ok = True
+        leader_type_detail = "Leader slot contains a Leader"
+    else:
+        leader_type_ok = False
+        leader_type_detail = "Leader slot does not contain a Leader"
+    check("leader_type", leader_type_ok, leader_type_detail)
+
+    if base is None:
+        base_type_ok = True
+        base_type_detail = "Not checked: no base"
+    elif base.card.get("type") == "Base":
+        base_type_ok = True
+        base_type_detail = "Base slot contains a Base"
+    else:
+        base_type_ok = False
+        base_type_detail = "Base slot does not contain a Base"
+    check("base_type", base_type_ok, base_type_detail)
 
     bad_main = [key for key in main_counts if card_db[key].get("type") in ("Leader", "Base")]
     check(
@@ -317,7 +326,12 @@ def _legality(
         else f"Non-Premier cards: {', '.join(_identity(k) for k in bad_sets)}",
     )
 
-    suspended = [key for key in combined if key in C.SUSPENDED]
+    suspended_keys = set(combined)
+    if leader:
+        suspended_keys.add(leader.key)
+    if base:
+        suspended_keys.add(base.key)
+    suspended = [key for key in suspended_keys if key in C.SUSPENDED]
     check(
         "suspended",
         not suspended,
@@ -787,13 +801,13 @@ def build_analysis(
     for entry in model.main:
         key = entry.resolved.key if entry.resolved else None
         if key:
-            main_counts[key] += entry.count
+            main_counts[key] += max(1, entry.count)
 
     side_counts: Counter[Tuple[str, str]] = Counter()
     for entry in model.sideboard:
         key = entry.resolved.key if entry.resolved else None
         if key:
-            side_counts[key] += entry.count
+            side_counts[key] += max(1, entry.count)
 
     n = sum(main_counts.values())
     db = _db_meta(card_db_path, card_db)
@@ -815,12 +829,12 @@ def build_analysis(
     if leader and leader_entry:
         cards.append(_sheet(
             leader.key, leader.card, "leader",
-            leader_entry.count, provided_aspects,
+            max(1, leader_entry.count), provided_aspects,
         ))
     if base and base_entry:
         cards.append(_sheet(
             base.key, base.card, "base",
-            base_entry.count, provided_aspects,
+            max(1, base_entry.count), provided_aspects,
         ))
     for key, copies in main_counts.items():
         cards.append(_sheet(key, card_db[key], "main", copies, provided_aspects))

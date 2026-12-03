@@ -12,7 +12,6 @@ import json
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Tuple
 
-import swu_cards as sc
 from card_resolver import CardIndex, Resolved, UnresolvedCard
 
 Identity = Tuple[str, str]
@@ -198,29 +197,64 @@ def _swudb_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
     return entries, "secondleader" in data
 
 
+def _text_line(line: str) -> tuple[int, str, str]:
+    count = 1
+    if "|" in line:
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) >= 2:
+            try:
+                count = int(parts[0])
+                return count, parts[1], parts[2] if len(parts) > 2 else ""
+            except ValueError:
+                return 1, line, ""
+        return 1, line, ""
+
+    parts = line.split(None, 1)
+    if len(parts) != 2:
+        return 1, line, ""
+    try:
+        count = int(parts[0])
+    except ValueError:
+        return 1, line, ""
+    rest = parts[1]
+    if "|" in rest:
+        name_parts = [part.strip() for part in rest.split("|")]
+        return count, name_parts[0], name_parts[1] if len(name_parts) > 1 else ""
+    return count, rest, ""
+
+
 def _text_entries(content: str) -> tuple[List[DeckEntry], bool]:
-    parsed = sc.parse_deck_swu_text(content)
     entries: List[DeckEntry] = []
+    section = ""
+    secondleader = False
 
-    for zone, key in (
-        ("leader", "leader"),
-        ("base", "base"),
-    ):
-        value = parsed.get(key)
-        if isinstance(value, dict):
-            entries.append(DeckEntry(zone, dict(value), _count(value)))
-
-    for zone, key in (("main", "deck"), ("sideboard", "sideboard")):
-        raw_entries = parsed.get(key)
-        if not isinstance(raw_entries, list):
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
             continue
-        for value in raw_entries:
-            if isinstance(value, dict):
-                entries.append(DeckEntry(zone, dict(value), _count(value)))
+        lower = line.lower()
+        if lower in {"leader", "leaders"}:
+            section = "leader"
+            continue
+        if lower in {"base", "bases"}:
+            section = "base"
+            continue
+        if lower in {"maindeck", "main deck", "main"}:
+            section = "main"
+            continue
+        if lower in {"sideboard", "side board"}:
+            section = "sideboard"
+            continue
+        if lower == "secondleader":
+            secondleader = True
+            continue
+        if section not in {"leader", "base", "main", "sideboard"}:
+            continue
 
-    secondleader = any(
-        line.strip().lower() == "secondleader" for line in content.splitlines()
-    )
+        count, name, subtitle = _text_line(line)
+        ref = {"name": name or line, "subtitle": subtitle, "count": count}
+        entries.append(DeckEntry(section, ref, count))
+
     return entries, secondleader
 
 
@@ -248,6 +282,15 @@ def build_deck(content: str, index: CardIndex) -> Deck:
 
     resolved: List[DeckEntry] = []
     for entry in entries:
+        if entry.count < 1:
+            resolved.append(
+                replace(
+                    entry,
+                    resolved=None,
+                    unresolved_reason="count must be at least 1",
+                )
+            )
+            continue
         try:
             resolved_entry = index.resolve(entry.ref)
             resolved.append(replace(entry, resolved=resolved_entry))

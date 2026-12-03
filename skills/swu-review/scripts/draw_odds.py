@@ -76,7 +76,7 @@ def load_deck(
     card_db: Optional[Dict[Tuple[str, str], CardData]] = None,
 ) -> List[CardRow]:
     """Load deck and return list of dicts with count/name/cost/type/arena/aspects/code.
-    Uses shared parsing from validate_deck; groups by name+subtitle identity.
+    Uses the shared Deck model; groups by name+subtitle identity.
     """
     if card_db is None:
         try:

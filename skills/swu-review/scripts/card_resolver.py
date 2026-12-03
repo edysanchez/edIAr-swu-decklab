@@ -77,7 +77,16 @@ class CardIndex:
             raise UnresolvedCard(ref, "reference is not an object")
 
         if "key" in ref:
-            key = tuple(ref["key"])
+            raw_key = ref["key"]
+            if (
+                not isinstance(raw_key, (list, tuple))
+                or len(raw_key) not in {1, 2}
+                or not all(isinstance(part, str) for part in raw_key)
+            ):
+                raise UnresolvedCard(
+                    ref, "key must be a one- or two-element list of strings"
+                )
+            key = tuple(raw_key)
             if len(key) == 1:
                 key = (key[0], "")
             if key in self.by_identity:

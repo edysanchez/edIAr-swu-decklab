@@ -157,6 +157,9 @@ def validate_deck(
         if card_row and card_row.get("type") in ("Leader", "Base"):
             errors.append(f"Leader or base cannot be in draw deck: {key}")
 
+    for key in leader_keys | base_keys:
+        all_identities.setdefault(key, 0)
+
     deck_size = sum(deck_cards.values())
     if deck_size < 50:
         errors.append(f"Draw deck must be at least 50 cards (found: {deck_size})")

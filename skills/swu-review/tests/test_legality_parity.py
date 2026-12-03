@@ -5,7 +5,6 @@ Both ``validate_deck`` and ``swu_analyze`` must agree on the same Premier
 rules. The cases mirror the adversarial oracle without needing real card data.
 """
 
-import copy
 import json
 import sys
 import tempfile
@@ -31,6 +30,20 @@ def load_case():
     return json.loads(SYNTHETIC_CASE_DECK.read_text(encoding="utf-8"))
 
 
+def synthetic_swudb_deck():
+    """A legal 50-card synthetic SWUDB deck with a Leader and a Base."""
+    return {
+        "leader": {"id": "HMW_900", "count": 1},
+        "base": {"id": "HMW_899", "count": 1},
+        "deck": [
+            {"id": f"HMW_{index}", "count": 3}
+            for index in range(1, 17)
+        ]
+        + [{"id": "JTL_1", "count": 2}],
+        "sideboard": [],
+    }
+
+
 def entry_of_type(deck, type_name):
     return next(
         entry
@@ -52,7 +65,7 @@ def write_deck(deck):
 
 
 class LegalityParityTest(unittest.TestCase):
-    def assert_both_illegal(self, deck, needle):
+    def _run_both(self, deck):
         path = write_deck(deck)
         self.addCleanup(path.unlink)
         card_db = swu_cards.load_swu_cards(SYNTHETIC_CARD_DB)
@@ -67,11 +80,25 @@ class LegalityParityTest(unittest.TestCase):
             card_db_path=SYNTHETIC_CARD_DB,
             generated_at=FIXED_TIME,
         )
-        legality_ok = result["legality"]["ok"]
+        legality = result["legality"]
+        return valid, errors, legality["ok"], legality["errors"]
+
+    def assert_both_illegal(self, deck, needle):
+        valid, errors, legality_ok, legality_errors = self._run_both(deck)
         self.assertFalse(valid, errors)
-        self.assertFalse(legality_ok, result["legality"]["errors"])
+        self.assertFalse(legality_ok, legality_errors)
         self.assertEqual(valid, legality_ok)
         self.assertIn(needle, " ".join(errors).lower())
+        self.assertIn(needle, " ".join(legality_errors).lower())
+
+    def assert_both_legal(self, deck):
+        valid, errors, legality_ok, legality_errors = self._run_both(deck)
+        self.assertTrue(valid, errors)
+        self.assertTrue(legality_ok, legality_errors)
+        self.assertEqual(valid, legality_ok)
+
+    def test_synthetic_swudb_deck_is_legal_in_both(self):
+        self.assert_both_legal(synthetic_swudb_deck())
 
     def test_leader_count_two_is_illegal_in_both(self):
         deck = load_case()
@@ -79,10 +106,9 @@ class LegalityParityTest(unittest.TestCase):
         self.assert_both_illegal(deck, "leader")
 
     def test_unit_in_leader_slot_is_illegal_in_both(self):
-        deck = load_case()
-        leader = entry_of_type(deck, "Leader")
-        leader["card"] = copy.deepcopy(entry_of_type(deck, "Unit")["card"])
-        self.assert_both_illegal(deck, "leader")
+        deck = synthetic_swudb_deck()
+        deck["leader"] = {"id": "HMW_1", "count": 1}
+        self.assert_both_illegal(deck, "leader slot")
 
     def test_leader_in_sideboard_is_illegal_in_both(self):
         deck = load_case()

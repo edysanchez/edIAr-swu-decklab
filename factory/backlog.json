@@ -99,7 +99,7 @@
     {
       "id": "legality-parity",
       "title": "validate_deck and swu_analyze disagree on leader/base structure",
-      "status": "review",
+      "status": "done",
       "priority": "now",
       "risk": "T3",
       "data_touch": false,
@@ -117,7 +117,32 @@
         "secondleader"
       ],
       "source": "code-health: P0-2 (historical id)",
-      "notes": "Pilot for the factory loop. Freeze expected values before implementation; the agent may implement and run the oracle, but must not author the expected verdicts."
+      "notes": "Pilot for the factory loop. Freeze expected values before implementation; the agent may implement and run the oracle, but must not author the expected verdicts. Merged in #13 (f4b42cf)."
+    },
+    {
+      "id": "legality-policy",
+      "title": "Share one legality policy between both CLIs",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T3",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "One LegalityPolicy consumed by validate_deck and analysis. Move leader/base, deck-size, copy-limit, set-pool, suspension and draw-deck/sideboard zone checks behind one shared policy; keep the domain port out of infrastructure. No behaviour change.",
+      "acceptance": [
+        "validate_deck and analysis consume the same LegalityPolicy",
+        "No duplicate leader/base, deck-size, copy-limit, set-pool or suspension checks",
+        "4/4 frozen oracle cases still pass",
+        "107+ product tests pass and the Poggle golden is unchanged",
+        "No behaviour change"
+      ],
+      "oracle": [
+        "leader-count-2",
+        "unit-in-leader-slot",
+        "leader-in-sideboard",
+        "secondleader"
+      ],
+      "source": "code-health: P1-20 (historical id; summary inlined in scope)",
+      "notes": "Follow-up to #13. #13 unifies Deck/CardIndex; this closes the remaining LegalityPolicy split. Keep it a separate WIP=1 item."
     },
     {
       "id": "suspension-fail-closed",

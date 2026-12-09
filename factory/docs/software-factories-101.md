@@ -712,21 +712,50 @@ Definitions:
 
 - **lead_time**: wall-clock time from `ready` to merge; pause time is not
   excluded. Record the unit (hours/days).
-- **review_rounds**: number of review passes that produced required changes,
-  from packet handoff to merge. The initial review is round 1; each re-review
-  after fixes is a new round.
+- **review_rounds**: number of independent review cycles from packet handoff
+  to merge. A cycle is all independent review activity (human or
+  non-implementing agent) between two fix pushes. The initial review is round 1;
+  each re-review after a fix push starts a new round; the approving review also
+  counts. A council, or a human review and an agent review of the same packet
+  without a fix push between them, counts as one cycle. The human merge is the
+  approval of the last cycle and does not add a round.
+
+  Do not count: the implementing agent's self-review, the `factory review`
+  state transition, bot reviews or automation. If no independent review
+  occurred, record `?` (the process is incomplete).
 - **ci_first_pass**: `yes` if the first **completed** CI run for the
   `PR_HEAD_SHA` is green **after the PR is marked ready for review**. Draft
   runs, reruns on the same SHA, and runs before `ready for review` do not
   count. A new commit or rebase resets the metric. Use `?` when no PR/CI
   exists; record infrastructure failures separately, not as `no`.
-- **rework_commits**: commits added after the first review round, excluding
-  merge commits.
+- **rework_commits**: logical rework commits added after the initial
+  post-handoff review. Include fixes from all later rounds and commits in a
+  fix push that respond to findings. Exclude merge commits, CI-only commits,
+  bot commits and changes unrelated to the review. A fix push may contain more
+  than one commit; count each logical commit, and count an amend or squash as
+  one logical commit.
 - **escaped_defects**: defects found after merge and linked to this item.
 - **cost**: estimated tokens plus CI minutes; state the unit.
 
+A **fix push** is a push after handoff that changes the reviewed content after
+a review round. Its commits count as logical rework, not as an additional
+review round.
+
+For the pilot, the target is median `review_rounds` ≤ 2 across the first
+three merged items (or a defined cohort); report `n`. Per-item values are
+tracking data, not individual success targets.
+
+| Scenario | `review_rounds` | `rework_commits` |
+|---|---:|---:|
+| Clean first review | 1 | 0 |
+| Initial review requests changes, fix push, re-review approves | 2 | N |
+| Council plus human review of the same packet, no fix push | 1 | N |
+| Two re-reviews after fix pushes | 3 | N |
+
 Use `?` for unknown values. Do not guess, and do not compare metrics collected
-with different definitions. Without metrics, the factory is an act of faith.
+with different definitions. Lines recorded before this change used
+`review_minutes` in the review column; do not mix them with `review_rounds`.
+Without metrics, the factory is an act of faith.
 
 ## 9. Common mistakes
 

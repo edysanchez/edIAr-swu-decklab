@@ -289,13 +289,15 @@ in this spike.
 date | item | risk | lead_time | review_rounds | ci_first_pass | rework_commits | escaped_defects | cost
 ```
 
-The review columns are filled by hand. Set `FACTORY_METRICS` to choose the file;
-the default is `factory/metrics.log`.
+The review columns are filled by hand; definitions are in
+[`software-factories-101.md`](docs/software-factories-101.md) §8. Set
+`FACTORY_METRICS` to choose the file; the default is `factory/metrics.log`.
 
 Success for the first three items: the pilot closes with tests, the domain
-oracle (when present) agrees, median issue-to-merge ≤ 2 days, ≤ 2 review rounds,
-zero factual corrections, zero stale-doc mismatches. Kill the factory if the
-product does not move in two weeks or if the overhead exceeds the time saved.
+oracle (when present) agrees, median issue-to-merge ≤ 2 days, median
+`review_rounds` ≤ 2 across the first three merged items (report `n`), zero
+factual corrections, zero stale-doc mismatches. Kill the factory if the product
+does not move in two weeks or if the overhead exceeds the time saved.
 
 ## Limits of this spike
 

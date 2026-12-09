@@ -20,14 +20,25 @@ read:
 
 Rules:
 
-- WIP is 1. Start from the control worktree with `factory new <id>`.
+- WIP is configured by `wip_limit` (currently 1). Start from the control
+  worktree with `python3 factory/factory.py new <id> --base origin/main`.
 - Work only in the item worktree, on branch `factory/<id>`.
-- Do not edit `factory/backlog.json`, freeze or edit oracle values, change
-  `expected` data, lower a risk tier, or mark an item `done`.
-- Run `factory check` (and the oracle when the item declares one), then
-  `factory packet`; stop at a green packet or a draft PR.
-- Never merge. Design, oracle freeze, domain sign-off and merge are human
-  decisions.
+- Do not edit `factory/backlog.json` by hand, freeze or edit oracle values,
+  change `expected` data, lower a risk tier, or close an item by hand. Use
+  `new`/`review` for the agent-side status transitions; `done` runs after a
+  human merge.
+- From the control worktree, run
+  `python3 factory/factory.py check --worktree <item-worktree>`, the oracle
+  when the item declares cases **or is T3**, then
+  `python3 factory/factory.py review <id>` and
+  `python3 factory/factory.py packet <id> --worktree <item-worktree>`.
+  Stop after a green packet and a draft PR.
+- Do not approve or dismiss a review of your own PR, and do not count your own
+  packet check as an independent review. A separate human or review-only agent
+  must review the packet.
+- Never merge. Manual backlog edits, `--force` WIP exceptions,
+  `--allow-unfrozen` oracle waivers, design/oracle freeze/domain sign-off and
+  merge are human decisions.
 - The factory does not invoke agents or call an LLM; it creates worktrees, runs
   checks and assembles evidence.
 

@@ -1,8 +1,8 @@
 # Agent task — <ID>
 
-> Fill this brief from the backlog item before starting. It is the agent's
-> context; the item in `factory/backlog.json` remains the contract. See the
-> [agent playbook](../agent-playbook.md).
+> Copy this brief to a scratch path for the item; do not edit or commit the
+> tracked template. The item in the resolved backlog remains the contract. See
+> the [agent playbook](../agent-playbook.md).
 
 ## Item
 
@@ -12,7 +12,10 @@
 - Priority:
 - Milestone:
 - Data touch:
-- Backlog: `factory/backlog.json`
+- Oracle cases:
+- Frozen by:
+- Backlog: resolved backlog (`factory/backlog.json` or `FACTORY_BACKLOG`)
+- Source, notes and blockers:
 
 ## Worktree
 
@@ -35,37 +38,49 @@ One paragraph. What must be true when this task is done.
 
 ## Read first
 
-- [ ] Item `<ID>` in `factory/backlog.json`
+- [ ] Item `<ID>` in the resolved backlog
 - [ ] [Agent playbook](../agent-playbook.md)
-- [ ] [Software Factories 101](../software-factories-101.md) §4 and §6
+- [ ] [Software Factories 101](../software-factories-101.md) §4, §6 and §8
 - [ ] [AGENTS.md](../../../AGENTS.md)
 - [ ] ...
 
 ## Acceptance
 
 - [ ] ...
-- [ ] `factory check` PASS
-- [ ] Oracle PASS (if the item declares cases or is T3)
-- [ ] Packet generated and reviewed
-- [ ] No new skips, no tracked card data
+- [ ] `python3 factory/factory.py check --worktree <worktree>` PASS
+- [ ] Oracle PASS if the item declares cases or is T3; `frozen_by` is not
+      `proposed...`
+- [ ] Targeted live-data run if `data_touch: true`
+- [ ] Packet generated and reviewed by someone other than the implementer
+- [ ] No new skips, no tracked or modified card data
 
 ## Commands
 
 ```bash
-export FACTORY_CONTROL=<control>
+cd <control>
+export FACTORY_CONTROL="$PWD"
 python3 factory/factory.py show <ID>
 python3 factory/factory.py new <ID> --base origin/main
+# regression only:
+python3 factory/factory.py prove-red <ID> --test <path> --base origin/main
 python3 factory/factory.py check --worktree <worktree>
-python3 factory/factory.py oracle --worktree <worktree>
+python3 factory/factory.py oracle --worktree <worktree>   # if declared cases or T3
+python3 factory/factory.py review <ID>
 python3 factory/factory.py packet <ID> --worktree <worktree> --out <packet>
 ```
+
+`prove-red` exits `0` when the test fails on the base (good) and `1` when it
+passes (not a regression).
 
 ## Stop before
 
 - merge;
+- `python3 factory/factory.py new --force` or any WIP exception;
+- `--allow-unfrozen` or any shadow oracle waiver;
 - freezing or editing oracle values, `expected` or `frozen_by`;
-- editing `factory/backlog.json` or lowering the tier;
-- `factory done`;
+- editing the backlog by hand or lowering the tier;
+- approving, dismissing or counting your own review as independent;
+- the `done` transition;
 - widening the scope or touching another item.
 
 ## Report
@@ -75,6 +90,9 @@ python3 factory/factory.py packet <ID> --worktree <worktree> --out <packet>
 - Red test / `prove-red`:
 - Check table:
 - Oracle:
+- Live data:
 - Packet:
+- PR:
+- Review independence:
 - Risks, waivers and open questions:
 - Stopped at:

@@ -53,6 +53,9 @@ From the control worktree — the worktree that owns the queue:
 export FACTORY_CONTROL=/path/to/control
 ```
 
+The `--allow-skip` flags below belong to the shipped example only. For a real
+item, install `.[dev]` and pass `check` without a waiver.
+
 ```bash
 python3 factory/factory.py list
 python3 factory/factory.py show example-path-config
@@ -60,9 +63,9 @@ test -e factory/backlog.json || cp factory/backlog.example.json factory/backlog.
 python3 factory/factory.py new example-path-config --base origin/main
 python3 factory/factory.py check --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
+python3 factory/factory.py review example-path-config
 python3 factory/factory.py packet example-path-config --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
-python3 factory/factory.py review example-path-config
 # The oracle requires the project integration:
 # python3 factory/factory.py oracle
 # After the merge:
@@ -286,7 +289,7 @@ in this spike.
 
 ## Metrics
 
-`factory done` appends one placeholder line per item:
+`python3 factory/factory.py done <id>` appends one placeholder line per item:
 
 ```text
 date | item | risk | lead_time | review_rounds | ci_first_pass | rework_commits | escaped_defects | cost
@@ -315,7 +318,7 @@ does not move in two weeks or if the overhead exceeds the time saved.
 
 ## Cleanup
 
-`factory done <id>` removes the worktree and branch for you. The manual
+`python3 factory/factory.py done <id>` removes the worktree and branch for you. The manual
 fallback is:
 
 ```bash

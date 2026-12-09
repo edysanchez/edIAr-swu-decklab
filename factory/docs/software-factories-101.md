@@ -572,7 +572,7 @@ python3 <control>/factory/factory.py done legality-parity
 metrics line. Fill the review columns by hand; definitions are in §8:
 
 ```text
-date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
+date | item | risk | lead_time | review_rounds | ci_first_pass | rework_commits | escaped_defects | cost
 ```
 
 If a defect escaped, create a new item and add the missing case to the oracle.
@@ -705,21 +705,22 @@ This is a risk assessment, not legal advice.
 One line per item:
 
 ```text
-date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
+date | item | risk | lead_time | review_rounds | ci_first_pass | rework_commits | escaped_defects | cost
 ```
 
 Definitions:
 
 - **lead_time**: wall-clock time from `ready` to merge; pause time is not
   excluded. Record the unit (hours/days).
-- **review_minutes**: active human minutes from packet handoff to merge; not
-  elapsed time.
+- **review_rounds**: number of review passes that produced required changes,
+  from packet handoff to merge. The initial review is round 1; each re-review
+  after fixes is a new round.
 - **ci_first_pass**: `yes` if the first **completed** CI run for the
   `PR_HEAD_SHA` is green **after the PR is marked ready for review**. Draft
   runs, reruns on the same SHA, and runs before `ready for review` do not
   count. A new commit or rebase resets the metric. Use `?` when no PR/CI
   exists; record infrastructure failures separately, not as `no`.
-- **rework_commits**: commits added after the first human review, excluding
+- **rework_commits**: commits added after the first review round, excluding
   merge commits.
 - **escaped_defects**: defects found after merge and linked to this item.
 - **cost**: estimated tokens plus CI minutes; state the unit.

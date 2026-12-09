@@ -286,7 +286,7 @@ in this spike.
 `factory done` appends one placeholder line per item:
 
 ```text
-date | item | risk | lead_time | review_minutes | ci_first_pass | rework_commits | escaped_defects | cost
+date | item | risk | lead_time | review_rounds | ci_first_pass | rework_commits | escaped_defects | cost
 ```
 
 The review columns are filled by hand. Set `FACTORY_METRICS` to choose the file;

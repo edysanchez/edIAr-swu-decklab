@@ -15,7 +15,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-  "coverage==7.17.5",
+  "coverage==7.18.0",
   "jsonschema==4.26.0",
   "mypy==2.4.1",
   "ruff==0.17.6",

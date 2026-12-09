@@ -145,6 +145,46 @@
       "notes": "Follow-up to #13. #13 unifies Deck/CardIndex; this closes the remaining LegalityPolicy split. Keep it a separate WIP=1 item."
     },
     {
+      "id": "factory-config",
+      "title": "Move product-specific check commands into factory config",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Add a factory configuration layer (.factory.toml or equivalent) and move the default product test/mypy commands out of collect_checks. factory/factory.py must not hardcode skills/swu-review paths; the repo keeps a default config that preserves the current check bundle.",
+      "acceptance": [
+        "grep -R \"skills/swu-review\" factory/factory.py is empty",
+        "The default config runs the same tests, ruff, mypy and links checks",
+        "155 factory tests pass",
+        "factory check is 8/8 PASS",
+        "No behaviour change in worktree, packet or exit codes"
+      ],
+      "oracle": [],
+      "source": "factory plan 2026-12-01 Phase 3; code-health P2-13 (local; scope inlined)",
+      "notes": "First modularization step. Add config before splitting modules; do not mix with factory-modularize."
+    },
+    {
+      "id": "factory-modularize",
+      "title": "Split the factory core into modules",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Split factory/factory.py into config, backlog, checks, worktree, packet, oracle gate and CLI modules. Keep factory/factory.py as the compatible entrypoint and preserve command behaviour and exit codes.",
+      "acceptance": [
+        "factory/factory.py is a thin entrypoint",
+        "No skill-specific paths remain in the core",
+        "155 factory tests pass",
+        "factory check is 8/8 PASS",
+        "Command behaviour and exit codes are unchanged"
+      ],
+      "oracle": [],
+      "source": "factory plan 2026-12-01 Phase 3 (local; scope inlined)",
+      "notes": "Second step after factory-config. Behaviour-preserving refactor; no product changes."
+    },
+    {
       "id": "suspension-fail-closed",
       "title": "Legality must fail closed when suspension data is missing or empty",
       "status": "ready",

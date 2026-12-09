@@ -3,10 +3,10 @@
 **Volatile snapshot. Not merge evidence.** The 101 guide does not depend on
 this page.
 
-- Last updated: 2026-12-04.
-- Verified commit: `f4b42cf` (`main`).
-- Last validation: main CI on `f4b42cf`; local link check and
-  `factory check --allow-skip` on 2026-12-04.
+- Last updated: 2026-12-09.
+- Verified commit: `9e5670e` (`main`).
+- Last validation: main CI on `9e5670e`; local link check and
+  `factory check --allow-skip` on 2026-12-09.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
 - Stale after: 7 days without validation, or immediately when a listed PR
@@ -17,9 +17,12 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) + SWU integration (#12) + P0-2 parity (#13) |
-| #12 `spike/swu-integration` | merged | SWU backlog, oracle runner and cases |
-| #13 `factory/legality-parity` | merged | P0-2 product fix: Deck/CardIndex parity |
+| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) + SWU integration (#12) + P0-2 parity (#13) + factory closeout (#17) + Dependabot (#18) + metrics contract (#19) |
+| #17 `docs/backlog-legality-policy` | merged | Close legality-parity; queue legality-policy |
+| #18 `dependabot/pip/coverage-7.18.0` | merged | Coverage 7.18.0 |
+| #19 `docs/factory-metrics` | merged | `review_rounds` / `rework_commits` contract |
+| `factory-config` | ready, next | Move product check commands into config (P2-13) |
+| `factory-modularize` | ready, later | Split the factory core into modules |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Counts
@@ -39,9 +42,10 @@ this page.
 
 ## Next
 
-1. Start `legality-policy` (P1-20) with WIP=1.
-2. Run the P0-2 pilot and record metrics.
-3. Decide go/no-go for product 0.1.
+1. Start `factory-config` (P2-13) with WIP=1.
+2. Finish `factory-modularize`.
+3. Record the P0-2 pilot go/no-go.
+4. Start `legality-policy` or `suspension-fail-closed`.
 
 ## Not in the status
 

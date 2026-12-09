@@ -40,8 +40,8 @@ tracked backlog
   -> factory done (cleanup + metrics)
 ```
 
-WIP is one. A council runs only on a trigger: legality, rules, schema,
-cross-cutting, scope, or a failing oracle.
+WIP is configured by `wip_limit` (currently one). A council runs only on a
+trigger: legality, rules, schema, cross-cutting, scope, or a failing oracle.
 
 ## Quick start
 
@@ -54,7 +54,8 @@ export FACTORY_CONTROL=/path/to/control
 ```
 
 The `--allow-skip` flags below belong to the shipped example only. For a real
-item, install `.[dev]` and pass `check` without a waiver.
+item, install `.[dev]`, ensure `data/` is present (or fetch it), and pass `check`
+without a waiver.
 
 ```bash
 python3 factory/factory.py list
@@ -66,8 +67,9 @@ python3 factory/factory.py check --allow-skip \
 python3 factory/factory.py review example-path-config
 python3 factory/factory.py packet example-path-config --allow-skip \
   --worktree /tmp/opencode/factory-worktrees/example-path-config
-# The oracle requires the project integration:
-# python3 factory/factory.py oracle
+# The oracle requires the project integration; run it against the item worktree:
+# python3 factory/factory.py oracle \
+#   --worktree /tmp/opencode/factory-worktrees/example-path-config
 # After the merge:
 # python3 factory/factory.py done example-path-config
 ```

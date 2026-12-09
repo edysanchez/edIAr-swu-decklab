@@ -58,6 +58,7 @@ One paragraph. What must be true when this task is done.
 
 ```bash
 cd <control>
+git pull --ff-only
 export FACTORY_CONTROL="$PWD"
 python3 factory/factory.py show <ID>
 python3 factory/factory.py new <ID> --base origin/main
@@ -69,14 +70,16 @@ python3 factory/factory.py review <ID>
 python3 factory/factory.py packet <ID> --worktree <worktree> --out <packet>
 ```
 
-`prove-red` exits `0` when the test fails on the base (good) and `1` when it
-passes (not a regression).
+`prove-red` exits `0` when the test fails on the base (good), `1` when it passes
+(not a regression) and `3` on an ERROR such as a missing worktree or test.
 
 ## Stop before
 
 - merge;
-- `python3 factory/factory.py new --force` or any WIP exception;
+- `python3 factory/factory.py new <ID> --force` or any WIP exception;
 - `--allow-unfrozen` or any shadow oracle waiver;
+- a `data_touch: true` item without its targeted live-data run; stop instead of
+  reporting it as a waiver;
 - freezing or editing oracle values, `expected` or `frozen_by`;
 - editing the backlog by hand or lowering the tier;
 - approving, dismissing or counting your own review as independent;

@@ -22,12 +22,13 @@ An agent must not:
 
 - merge, approve or dismiss a review of its own PR/packet, or mark an item
   `done`;
-- edit `factory/backlog.json` by hand or move an item's status by hand; use
-  `new` and `review` for the agent-side transitions;
+- edit the resolved backlog (`factory/backlog.json` or `FACTORY_BACKLOG`) by
+  hand or move an item's status by hand; use `new` and `review` for the
+  agent-side transitions;
 - freeze oracle values, edit `expected`, or change `frozen_by`;
 - lower the risk tier or widen the scope without a human decision;
-- use `python3 factory/factory.py new --force` to exceed the configured WIP
-  limit;
+- use `python3 factory/factory.py new <id> --force` to exceed the configured
+  WIP limit;
 - use `--allow-unfrozen` to turn a T3 shadow pass into a green packet;
 - rewrite another item's worktree, branch or packet;
 - waive a `SKIP` with `--allow-skip`, or turn required checks or the oracle off
@@ -38,9 +39,9 @@ An agent must not:
 
 A review counts only when it is produced by a human or a separate review-only
 agent that explicitly evaluates the packet. The implementing agent's self-review
-does not count. Do not approve or dismiss your own PR, and do not count your own
-packet check as independent review. The metric definitions are in the 101 guide,
-§8.
+does not count, and the `factory review` status transition is not a review cycle.
+Do not approve or dismiss your own PR, and do not count your own packet check as
+independent review. The metric definitions are in the 101 guide, §8.
 
 ## Before starting
 
@@ -57,7 +58,8 @@ check.
 
 Then read, in this order:
 
-1. the item in `factory/backlog.json` (scope, acceptance, risk, oracle);
+1. the item in the resolved backlog (`factory/backlog.json` or
+   `FACTORY_BACKLOG`): scope, acceptance, risk and oracle;
 2. this playbook and [templates/agent-task.md](templates/agent-task.md);
 3. the relevant sections of [software-factories-101.md](software-factories-101.md),
    especially §4.10 for gates and exit codes and §8 for review metrics;
@@ -99,9 +101,9 @@ the item asks for it:
 python3 factory/factory.py prove-red <id> --test <path> --base origin/main
 ```
 
-`prove-red` exits `0` when the test fails on the base (good) and `1` when it
-passes on the base (not a regression). Inspect the failure: an import or fixture
-error is not a proof.
+`prove-red` exits `0` when the test fails on the base (good), `1` when it passes
+on the base (not a regression) and `3` on an ERROR such as a missing worktree or
+test. Inspect the failure: an import or fixture error is not a proof.
 
 ## Work
 
@@ -141,7 +143,7 @@ if the PR is allowed to be public.
 
 | Tier | Agent does | Human gate | Evidence |
 |---|---|---|---|
-| T0/T1 docs, tests, tooling | the item's acceptance test (docs link check only for docs-only), `check`, `review`, packet | quick review; merge | check table, packet |
+| T0/T1 docs, tests, tooling | the item's acceptance test (docs link check only for docs-only), `check`, oracle if declared, `review`, packet | quick review; merge | check table, oracle if declared, packet |
 | T2 engine behaviour | short design, differential tests, `check` plus oracle if declared, `review`, packet | design review **before** implementation; merge after | design note, check table, oracle |
 | T3 rules, legality, data | implement against a **frozen** oracle, `check` plus oracle, targeted live-data run if `data_touch: true`, `review`, packet | freeze/domain sign-off **before** implementation; merge | all declared cases pass, `frozen_by` not `proposed...`, live-data result, packet |
 | T4 scope, architecture | stop at design; do not implement | human-led design; merge | design note, decision |
@@ -161,6 +163,8 @@ Stop before the next step and report when:
 - a rules, legality, schema or data-semantics decision is involved;
 - a WIP exception (`--force`) or a shadow oracle waiver (`--allow-unfrozen`) is
   requested;
+- a `data_touch: true` item cannot run its targeted live-data case; stop instead
+  of reporting an unrun case as a waiver;
 - the same failure survives two fix attempts, or two review cycles surface the
   same finding;
 - a secret, token, personal data or private URL appears in the diff or output;
@@ -180,7 +184,8 @@ Use this shape for the handoff; the packet can supply most of it.
 - red test / `prove-red` result;
 - `check` table and exit code;
 - oracle result, or why no oracle ran;
-- targeted live-data result, or why it did not run;
+- targeted live-data result for a `data_touch` item, or the blocker that stopped
+  the item;
 - packet path and PR URL;
 - risks, limitations, waivers and open questions;
 - review independence: who reviewed, or review pending;

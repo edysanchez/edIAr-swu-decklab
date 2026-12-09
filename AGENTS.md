@@ -23,13 +23,14 @@ Rules:
 - WIP is configured by `wip_limit` (currently 1). Start from the control
   worktree with `python3 factory/factory.py new <id> --base origin/main`.
 - Work only in the item worktree, on branch `factory/<id>`.
-- Do not edit `factory/backlog.json` by hand, freeze or edit oracle values,
-  change `expected` data, lower a risk tier, or close an item by hand. Use
-  `new`/`review` for the agent-side status transitions; `done` runs after a
-  human merge.
+- Do not edit the resolved backlog (`factory/backlog.json` or
+  `FACTORY_BACKLOG`) by hand, freeze or edit oracle values, change `expected`
+  data, lower a risk tier, or close an item by hand. Use `new`/`review` for the
+  agent-side status transitions; `done` runs after a human merge.
 - From the control worktree, run
-  `python3 factory/factory.py check --worktree <item-worktree>`, the oracle
-  when the item declares cases **or is T3**, then
+  `python3 factory/factory.py check --worktree <item-worktree>`, then
+  `python3 factory/factory.py oracle --worktree <item-worktree>` when the item
+  declares cases **or is T3**, then
   `python3 factory/factory.py review <id>` and
   `python3 factory/factory.py packet <id> --worktree <item-worktree>`.
   Stop after a green packet and a draft PR.

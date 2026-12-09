@@ -723,6 +723,12 @@ Definitions:
   Do not count: the implementing agent's self-review, the `factory review`
   state transition, bot reviews or automation. If no independent review
   occurred, record `?` (the process is incomplete).
+
+  A review is independent when it is produced by a reviewer other than the
+  implementing agent and explicitly evaluates the received packet. Independence
+  is determined by reviewer role and write authority, not by model family: a
+  separate review-only subagent or a human counts; the implementing agent's own
+  self-review, in the same or a new session, does not.
 - **ci_first_pass**: `yes` if the first **completed** CI run for the
   `PR_HEAD_SHA` is green **after the PR is marked ready for review**. Draft
   runs, reruns on the same SHA, and runs before `ready for review` do not

@@ -20,6 +20,9 @@ Core vs integration:
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).
 
+Working as an agent? Read the [agent playbook](docs/agent-playbook.md) and fill
+the [agent task template](docs/templates/agent-task.md) before starting.
+
 ## The loop
 
 ```text

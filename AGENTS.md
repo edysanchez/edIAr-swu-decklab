@@ -9,6 +9,28 @@
 ## Project
 `edIAr-swu-decklab` - Star Wars: Unlimited Premier deck review tools.
 
+## Software factory
+This repository is also run as a small software factory. Before factory work,
+read:
+
+- `factory/README.md` — commands and the loop.
+- `factory/docs/software-factories-101.md` — process, gates and exit codes.
+- `factory/docs/agent-playbook.md` — the agent contract.
+- `factory/docs/templates/agent-task.md` — the per-item brief.
+
+Rules:
+
+- WIP is 1. Start from the control worktree with `factory new <id>`.
+- Work only in the item worktree, on branch `factory/<id>`.
+- Do not edit `factory/backlog.json`, freeze or edit oracle values, change
+  `expected` data, lower a risk tier, or mark an item `done`.
+- Run `factory check` (and the oracle when the item declares one), then
+  `factory packet`; stop at a green packet or a draft PR.
+- Never merge. Design, oracle freeze, domain sign-off and merge are human
+  decisions.
+- The factory does not invoke agents or call an LLM; it creates worktrees, runs
+  checks and assembles evidence.
+
 ## Skill: swu-review
 Location: `skills/swu-review/`
 For strategic deck reviews, always read `skills/swu-review/SKILL.md` first. It contains the full review protocol, resource model, play lines guidance, substitution analysis, and council rules.

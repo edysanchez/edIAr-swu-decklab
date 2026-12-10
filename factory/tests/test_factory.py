@@ -19,11 +19,12 @@ sys.path.insert(0, str(FACTORY_DIR))
 import backlog  # noqa: E402
 import checks  # noqa: E402
 import common  # noqa: E402
-import factory  # noqa: E402
 import gitutil  # noqa: E402
 import oracle_gate  # noqa: E402
 import packet  # noqa: E402
 import worktree  # noqa: E402
+
+import factory  # noqa: E402
 
 EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
 CONTROL_WORKTREE = str(FACTORY_DIR.parent)
@@ -1315,9 +1316,6 @@ class DataLinkTests(unittest.TestCase):
         os.environ["FACTORY_BACKLOG"] = str(self.backlog)
         os.environ["FACTORY_CONTROL"] = str(self.repo)
         self.addCleanup(self._restore_env)
-        self._root_patch = mock.patch.object(factory, "ROOT", self.repo)
-        self._root_patch.start()
-        self.addCleanup(self._root_patch.stop)
         self._common_root_patch = mock.patch.object(common, "ROOT", self.repo)
         self._common_root_patch.start()
         self.addCleanup(self._common_root_patch.stop)
@@ -1853,9 +1851,6 @@ class ProveRedTests(unittest.TestCase):
         self._old_control = os.environ.get("FACTORY_CONTROL")
         os.environ["FACTORY_CONTROL"] = str(self.repo)
         self.addCleanup(self._restore_env)
-        self._root_patch = mock.patch.object(factory, "ROOT", self.repo)
-        self._root_patch.start()
-        self.addCleanup(self._root_patch.stop)
         self._common_root_patch = mock.patch.object(common, "ROOT", self.repo)
         self._common_root_patch.start()
         self.addCleanup(self._common_root_patch.stop)
@@ -1935,6 +1930,33 @@ class WorktreeValidationTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 code = factory.main(["check", "--worktree", tmp])
         self.assertEqual(code, factory.EXIT_ERROR)
+
+
+class ScriptEntrypointTests(unittest.TestCase):
+    def test_help_runs_as_a_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run(
+                [sys.executable, str(FACTORY_DIR / "factory.py"), "--help"],
+                cwd=tmp,
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Tiny software-factory CLI", proc.stdout)
+        for command in (
+            "list",
+            "show",
+            "new",
+            "review",
+            "done",
+            "prove-red",
+            "status",
+            "check",
+            "oracle",
+            "packet",
+        ):
+            self.assertIn(command, proc.stdout)
 
 
 if __name__ == "__main__":

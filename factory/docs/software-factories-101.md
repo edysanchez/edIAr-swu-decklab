@@ -15,7 +15,7 @@ of factories, orchestrators, or agents is required.
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| **Core** | `factory/factory.py`, `factory/config.py`, `backlog.example.json`, `README.md`, this guide, `tests/test_factory.py`, `tests/test_config.py` | Backlog, worktrees, checks, config, packet, process gates |
+| **Core** | `factory/*.py` except `factory/oracle.py`, `backlog.example.json`, `README.md`, this guide, `factory/tests/` | Backlog, worktrees, checks, config, packet, process gates |
 | **Integration** | `.factory.toml`, `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, product fixtures | Project-specific check paths, queue, oracle and expected values |
 | **Product** | `skills/swu-review/**` | Domain code, tests and schema |
 | **CI** | `.github/workflows/`, `docs/ci.md` | Required checks on a clean clone; workflow triggers and baselines |
@@ -837,7 +837,9 @@ Files to read:
 
 - [`../README.md`](../README.md) — the factory contract;
 - [`../backlog.example.json`](../backlog.example.json) — the core example queue;
-- [`../factory.py`](../factory.py) — the CLI;
+- [`../factory.py`](../factory.py) — the thin entrypoint;
+- [`../cli.py`](../cli.py) — the command parser;
+- [`../backlog.py`](../backlog.py) — the queue implementation;
 - [`templates/pr.md`](templates/pr.md) — the PR packet.
 
 The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and

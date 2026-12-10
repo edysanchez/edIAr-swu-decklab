@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Iterator, cast
 
 import common
-from common import FactoryError, GATES, ID_RE, MILESTONES, PRIORITIES, RISKS, STATUSES
+from common import GATES, ID_RE, MILESTONES, PRIORITIES, RISKS, STATUSES, FactoryError
 
 
 def backlog_path() -> Path:

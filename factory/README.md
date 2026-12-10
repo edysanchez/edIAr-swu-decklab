@@ -206,7 +206,7 @@ scripts = "skills/swu-review/scripts"
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths
-back to `factory/factory.py`.
+back to the core modules.
 
 Worktrees created before `.factory.toml` existed do not have it. Rebase the
 worktree or copy the file from the control worktree; without it `tests` and

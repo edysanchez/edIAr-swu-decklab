@@ -36,8 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--base", default="origin/main", help="git revision to base on")
     new.add_argument(
         "--worktree-dir",
-        default=str(DEFAULT_WORKTREES),
-        help="parent directory for worktrees (default: %(default)s)",
+        default=None,
+        help=f"parent directory for worktrees (default: {DEFAULT_WORKTREES})",
     )
     new.add_argument("--fetch", action="store_true", help="run git fetch origin first")
     new.add_argument("--no-data-link", action="store_true", help="do not symlink data/")

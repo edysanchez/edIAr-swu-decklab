@@ -130,9 +130,13 @@ class RepoConfigTests(unittest.TestCase):
         self.assertEqual(config.product.scripts, "skills/swu-review/scripts")
 
     def test_factory_core_has_no_product_paths(self) -> None:
-        for name in ("factory.py", "config.py"):
-            source = (FACTORY_DIR / name).read_text(encoding="utf-8")
-            self.assertNotIn("skills/swu-review", source, name)
+        core = sorted(
+            path for path in FACTORY_DIR.glob("*.py") if path.name != "oracle.py"
+        )
+        self.assertTrue(core)
+        for path in core:
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn("skills/swu-review", source, path.name)
 
 
 class CollectChecksConfigTests(unittest.TestCase):

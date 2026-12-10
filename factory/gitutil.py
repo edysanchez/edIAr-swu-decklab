@@ -11,7 +11,11 @@ import common
 from common import FactoryError
 
 
-def run(cmd: list[str], cwd: Path = common.ROOT, timeout: int = 300) -> subprocess.CompletedProcess[str]:
+def run(
+    cmd: list[str], cwd: Path | None = None, timeout: int = 300
+) -> subprocess.CompletedProcess[str]:
+    if cwd is None:
+        cwd = common.ROOT
     return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
 
 
@@ -137,7 +141,9 @@ def worktree_for_branch(branch: str) -> Path | None:
     return None
 
 
-def resolve_base(base: str, cwd: Path = common.ROOT) -> str:
+def resolve_base(base: str, cwd: Path | None = None) -> str:
+    if cwd is None:
+        cwd = common.ROOT
     proc = run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], cwd=cwd)
     if proc.returncode != 0:
         raise FactoryError(proc.stderr.strip() or f"unknown base: {base}")

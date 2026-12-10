@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import argparse
 import copy
-from datetime import datetime, timezone
 import json
 import shlex
 import shutil
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import backlog
 import common
 import gitutil
-import packet
 from common import EXIT_FAIL, EXIT_PASS, FactoryError
 
 
@@ -101,7 +100,8 @@ def _cmd_new_locked(args: argparse.Namespace) -> int:
 
     base_sha = gitutil.resolve_base(base, common.ROOT)
     branch = f"factory/{item['id'].lower()}"
-    worktree = Path(args.worktree_dir).expanduser().resolve() / item["id"].lower()
+    worktree_root = args.worktree_dir or str(common.DEFAULT_WORKTREES)
+    worktree = Path(worktree_root).expanduser().resolve() / item["id"].lower()
     if worktree.exists():
         raise FactoryError(f"worktree already exists: {worktree}")
     if gitutil.branch_exists(branch):
@@ -192,6 +192,8 @@ def cmd_review(args: argparse.Namespace) -> int:
         f"{item['id']} --worktree {target}"
     )
     if getattr(args, "packet", False):
+        import packet
+
         return packet.cmd_packet(
             argparse.Namespace(
                 item=item["id"],

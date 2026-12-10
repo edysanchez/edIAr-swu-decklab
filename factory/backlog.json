@@ -167,7 +167,7 @@
     {
       "id": "factory-modularize",
       "title": "Split the factory core into modules",
-      "status": "ready",
+      "status": "done",
       "priority": "later",
       "risk": "T1",
       "data_touch": false,
@@ -183,6 +183,26 @@
       "oracle": [],
       "source": "factory plan 2026-12-01 Phase 3 (local; scope inlined)",
       "notes": "Second step after factory-config. Behaviour-preserving refactor; no product changes."
+    },
+    {
+      "id": "quality-ratchet",
+      "title": "Ratchet the Ruff advisory baseline",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Add a configurable advisory-count check to the factory and CI. Track the current Ruff advisory baseline in a repository file, fail when the count increases, and allow decreases without automatically updating the baseline. Reuse one command in factory check and CI; keep the Ruff policy and baseline in config, not in factory.py.",
+      "acceptance": [
+        "factory check includes a quality-advisory check",
+        "CI fails when the advisory count is above the tracked baseline",
+        "The tracked baseline records the current 49 findings",
+        "No automatic baseline updates; increases require a reviewed change",
+        "factory check passes 9/9 and the existing 176 factory tests pass"
+      ],
+      "oracle": [],
+      "source": "local quality discussion 2026-12-10; code-health SF-7",
+      "notes": "First quality item after factory-modularize. Do not combine with the ruff/mypy cleanup."
     },
     {
       "id": "suspension-fail-closed",

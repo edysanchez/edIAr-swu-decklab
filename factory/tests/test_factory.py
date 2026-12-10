@@ -16,6 +16,7 @@ from unittest import mock
 FACTORY_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FACTORY_DIR))
 
+import common  # noqa: E402
 import factory  # noqa: E402
 
 EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
@@ -1408,7 +1409,7 @@ class ExampleBacklogTests(unittest.TestCase):
         os.environ["FACTORY_CONTROL"] = CONTROL_WORKTREE
         self.addCleanup(self._restore_env)
         self._factory_dir_patch = mock.patch.object(
-            factory, "FACTORY_DIR", self.factory_dir
+            common, "FACTORY_DIR", self.factory_dir
         )
         self._factory_dir_patch.start()
         self.addCleanup(self._factory_dir_patch.stop)

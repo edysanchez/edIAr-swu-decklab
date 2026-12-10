@@ -12,10 +12,8 @@ in the source worktree; item worktrees are clean checkouts for product changes.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import copy
 from datetime import datetime, timezone
-import fcntl
 import importlib.util
 import json
 import os
@@ -26,53 +24,22 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Iterator, NoReturn, cast
+from typing import Any, NoReturn
 
-from config import ConfigError, load_config
-
-ROOT = Path(__file__).resolve().parents[1]
-FACTORY_DIR = ROOT / "factory"
-ORACLE_CASES = FACTORY_DIR / "oracle_cases" / "legality.json"
-EXIT_PASS = 0
-EXIT_FAIL = 1
-EXIT_NOT_RUN = 2
-EXIT_ERROR = 3
-GATE_LABELS = {
-    EXIT_PASS: "PASS",
-    EXIT_FAIL: "FAIL",
-    EXIT_NOT_RUN: "NOT RUN",
-    EXIT_ERROR: "ERROR",
-}
-DEFAULT_WORKTREES = Path(
-    os.environ.get("FACTORY_WORKTREES") or "/tmp/opencode/factory-worktrees"
+from common import (
+    DEFAULT_WORKTREES,
+    EXIT_ERROR,
+    EXIT_FAIL,
+    EXIT_NOT_RUN,
+    EXIT_PASS,
+    FACTORY_DIR,
+    GATE_LABELS,
+    LINK_RE,
+    ORACLE_CASES,
+    ROOT,
+    FactoryError,
 )
-RISKS = ("T0", "T1", "T2", "T3", "T4")
-STATUSES = ("ready", "doing", "review", "done")
-PRIORITIES = {"now": 0, "next": 1, "later": 2}
-MILESTONES = {
-    "functional-core": "functional core (F1)",
-    "shareable": "shareable (F2)",
-    "distributable": "distributable (F3)",
-    "optional-extensions": "optional extensions (F4)",
-}
-GATES: dict[str, dict[str, object]] = {
-    "T0": {"label": "quick review"},
-    "T1": {"label": "quick review"},
-    "T2": {"label": "council + differential tests", "council": True},
-    "T3": {
-        "label": "domain sign-off",
-        "council": True,
-        "oracle": True,
-        "signoff": True,
-    },
-    "T4": {"label": "human-led design", "council": True, "signoff": True},
-}
-ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-
-
-class FactoryError(Exception):
-    """A recoverable factory error; the CLI reports it with exit 3."""
+from config import ConfigError, load_config
 
 
 # ---------------------------------------------------------------------------
@@ -80,264 +47,24 @@ class FactoryError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def backlog_path() -> Path:
-    """Resolve the queue.
-
-    Priority:
-    1. FACTORY_BACKLOG, for a private or alternate queue.
-    2. factory/backlog.json, the project integration.
-    3. factory/backlog.example.json, the public core example.
-    """
-    env = os.environ.get("FACTORY_BACKLOG")
-    if env:
-        return Path(env).expanduser()
-    local = FACTORY_DIR / "backlog.json"
-    if local.exists():
-        return local
-    return FACTORY_DIR / "backlog.example.json"
-
-
-def backlog_target() -> Path:
-    """Resolve the queue target once, so aliases share one lock and one file."""
-    return backlog_path().resolve()
-
-
-def metrics_path() -> Path:
-    env = os.environ.get("FACTORY_METRICS")
-    return Path(env).expanduser() if env else FACTORY_DIR / "metrics.log"
-
-
-def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
-    if not isinstance(data, dict):
-        raise FactoryError(f"{name}: top-level object required")
-    payload = cast(dict[str, Any], data)
-    items = payload.get("items")
-    if not isinstance(items, list):
-        raise FactoryError(f"{name}: 'items' must be a list")
-    wip_limit = payload.get("wip_limit", 1)
-    if isinstance(wip_limit, bool) or not isinstance(wip_limit, int) or wip_limit < 1:
-        raise FactoryError(f"{name}: wip_limit must be an integer >= 1")
-    seen: dict[str, str] = {}
-    for index, raw_item in enumerate(items):
-        if not isinstance(raw_item, dict):
-            raise FactoryError(f"{name}: item {index} must be an object")
-        item = cast(dict[str, Any], raw_item)
-        item_id = item.get("id")
-        if not isinstance(item_id, str) or not ID_RE.fullmatch(item_id):
-            raise FactoryError(f"{name}: invalid id at item {index}: {item_id!r}")
-        key = item_id.lower()
-        if key in seen:
-            raise FactoryError(f"{name}: duplicate id {item_id!r} (also {seen[key]})")
-        seen[key] = item_id
-        if not isinstance(item.get("title"), str) or not item["title"].strip():
-            raise FactoryError(f"{name}: {item_id} needs a non-empty title")
-        if item.get("status") not in STATUSES:
-            raise FactoryError(
-                f"{name}: {item_id} has invalid status {item.get('status')!r}"
-            )
-        if item.get("priority") not in PRIORITIES:
-            raise FactoryError(
-                f"{name}: {item_id} has invalid priority {item.get('priority')!r}"
-            )
-        if item.get("risk") not in RISKS:
-            raise FactoryError(f"{name}: {item_id} has invalid risk {item.get('risk')!r}")
-        milestone = item.get("milestone")
-        if milestone is not None and milestone not in MILESTONES:
-            raise FactoryError(
-                f"{name}: {item_id} has invalid milestone {milestone!r}"
-            )
-        data_touch = item.get("data_touch", False)
-        if not isinstance(data_touch, bool):
-            raise FactoryError(f"{name}: {item_id} data_touch must be a boolean")
-        for field in ("acceptance", "oracle"):
-            value = item.get(field, [])
-            if not isinstance(value, list) or not all(
-                isinstance(entry, str) for entry in value
-            ):
-                raise FactoryError(f"{name}: {item_id} {field} must be a list of strings")
-        for field in ("scope", "source", "notes"):
-            value = item.get(field)
-            if value is not None and not isinstance(value, str):
-                raise FactoryError(f"{name}: {item_id} {field} must be a string")
-    return payload
-
-
-def backlog_warnings(data: dict[str, Any]) -> list[str]:
-    warnings = []
-    for item in data["items"]:
-        if (
-            item.get("risk") == "T3"
-            and item.get("status") == "ready"
-            and not item.get("oracle")
-        ):
-            warnings.append(f"{item['id']}: T3 ready without oracle cases")
-    return warnings
-
-
-def load_backlog() -> dict[str, Any]:
-    path = backlog_path()
-    if not path.exists():
-        raise FactoryError(f"backlog not found: {path}")
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise FactoryError(f"{path}: cannot read backlog: {exc}") from exc
-    data = validate_backlog(raw, path.name)
-    for warning in backlog_warnings(data):
-        print(f"warning: {warning}", file=sys.stderr)
-    return data
-
-
-def save_backlog(data: dict[str, Any]) -> None:
-    path = backlog_path()
-    target = backlog_target()
-    tmp: Path | None = None
-    try:
-        mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
-        with tempfile.NamedTemporaryFile(
-            "w",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            delete=False,
-            encoding="utf-8",
-        ) as handle:
-            tmp = Path(handle.name)
-            handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-        tmp = None
-        try:
-            dir_fd = os.open(target.parent, os.O_RDONLY)
-        except OSError:
-            dir_fd = -1
-        if dir_fd >= 0:
-            try:
-                try:
-                    os.fsync(dir_fd)
-                except OSError:
-                    pass
-            finally:
-                os.close(dir_fd)
-    except OSError as exc:
-        if tmp is not None and tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-        raise FactoryError(f"{path}: cannot save backlog: {exc}") from exc
-
-
-def find_item(data: dict[str, Any], item_id: str) -> dict[str, Any]:
-    items = data["items"]
-    for item in items:
-        if item["id"] == item_id:
-            return cast(dict[str, Any], item)
-    lowered = item_id.lower()
-    for item in items:
-        if item["id"].lower() == lowered:
-            return cast(dict[str, Any], item)
-    raise FactoryError(f"unknown item: {item_id}")
-
-
-def wip_items(data: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
-        item
-        for item in data["items"]
-        if item.get("status") in {"doing", "review"}
-    ]
-
-
-def process_label(item: dict[str, Any]) -> str:
-    risk = str(item.get("risk", ""))
-    label = str(GATES.get(risk, {}).get("label", "unknown"))
-    text = f"{label} ({risk})"
-    if item.get("data_touch"):
-        text += " + data"
-    return text
-
-
-def milestone_label(item: dict[str, Any]) -> str:
-    milestone = item.get("milestone")
-    return MILESTONES.get(milestone, "—") if milestone else "—"
-
-
-def render_list(data: dict[str, Any], show_all: bool = False) -> str:
-    items = data["items"]
-    if not show_all:
-        items = [item for item in items if item.get("status") == "ready"]
-    ordered = sorted(
-        items,
-        key=lambda item: (PRIORITIES.get(item.get("priority"), 99), item["id"]),
-    )
-    headers = ["ID", "STATUS", "PRIORITY", "PROCESS", "MILESTONE", "TITLE"]
-    rows = [
-        [
-            item["id"],
-            str(item.get("status", "")),
-            str(item.get("priority", "")),
-            process_label(item),
-            milestone_label(item),
-            str(item.get("title", "")),
-        ]
-        for item in ordered
-    ]
-    widths = [
-        max([len(headers[column])] + [len(row[column]) for row in rows])
-        for column in range(5)
-    ]
-    lines = [
-        "  ".join(headers[column].ljust(widths[column]) for column in range(5))
-        + "  "
-        + headers[5]
-    ]
-    for row in rows:
-        lines.append(
-            "  ".join(row[column].ljust(widths[column]) for column in range(5))
-            + "  "
-            + row[5]
-        )
-    wip = wip_items(data)
-    lines += ["", f"WIP: {len(wip)}/{data.get('wip_limit', 1)}"]
-    return "\n".join(lines)
-
-
-def render_item(item: dict[str, Any]) -> str:
-    lines = [
-        f"## {item['id']} — {item['title']}",
-        "",
-        f"- Status: {item.get('status')}",
-        f"- Priority: {item.get('priority')}",
-        f"- Process: {process_label(item)}",
-        f"- Milestone: {milestone_label(item)}",
-    ]
-    if item.get("data_touch"):
-        lines.append("- Data: yes")
-    lines += [
-        f"- Source: {item.get('source', '—')}",
-        "",
-        "### Scope",
-        "",
-        str(item.get("scope", "—")),
-        "",
-        "### Acceptance",
-        "",
-    ]
-    for entry in item.get("acceptance", []):
-        lines.append(f"- [ ] {entry}")
-    oracle = item.get("oracle", [])
-    if oracle:
-        lines += ["", "### Oracle cases", ""]
-        lines += [f"- `{case}`" for case in oracle]
-    if item.get("notes"):
-        lines += ["", "### Notes", "", str(item["notes"])]
-    return "\n".join(lines)
-
-
-# ---------------------------------------------------------------------------
-# commands
-# ---------------------------------------------------------------------------
+from backlog import (  # noqa: F401 - compatibility re-exports for the CLI and tests
+    backlog_lock,
+    backlog_path,
+    backlog_target,
+    backlog_warnings,
+    ensure_backlog_writable,
+    ensure_mutable_backlog,
+    find_item,
+    load_backlog,
+    metrics_path,
+    milestone_label,
+    process_label,
+    render_item,
+    render_list,
+    save_backlog,
+    validate_backlog,
+    wip_items,
+)
 
 
 def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 300) -> subprocess.CompletedProcess[str]:
@@ -785,38 +512,6 @@ def resolve_base(base: str, cwd: Path = ROOT) -> str:
     if proc.returncode != 0:
         raise FactoryError(proc.stderr.strip() or f"unknown base: {base}")
     return proc.stdout.strip()
-
-
-def ensure_mutable_backlog() -> None:
-    example = (FACTORY_DIR / "backlog.example.json").resolve()
-    if backlog_target() == example:
-        raise FactoryError(
-            "factory/backlog.example.json is a template; "
-            "copy it to factory/backlog.json or set FACTORY_BACKLOG"
-        )
-
-
-def ensure_backlog_writable() -> None:
-    path = backlog_target()
-    if not path.parent.exists() or not os.access(path.parent, os.W_OK):
-        raise FactoryError(f"backlog directory is not writable: {path.parent}")
-    if path.exists() and not os.access(path, os.W_OK):
-        raise FactoryError(f"backlog is not writable: {path}")
-
-
-@contextlib.contextmanager
-def backlog_lock() -> Iterator[None]:
-    lock_path = backlog_target().parent / ".factory-backlog.lock"
-    with lock_path.open("a+", encoding="utf-8") as handle:
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("waiting for backlog lock...", file=sys.stderr)
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def rollback_new(

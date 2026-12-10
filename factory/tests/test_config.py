@@ -37,6 +37,27 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.product.tests, "checks/product-tests")
         self.assertEqual(config.product.scripts, "checks/product-scripts")
 
+    def test_strips_product_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                'tests = "  checks/product-tests  "\n'
+                'scripts = "  checks/product-scripts  "\n',
+            )
+            config = factory_config.load_config(root)
+        self.assertEqual(config.product.tests, "checks/product-tests")
+        self.assertEqual(config.product.scripts, "checks/product-scripts")
+
+    def test_error_includes_config_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "[product]\ntests = 3\n")
+            with self.assertRaises(factory_config.ConfigError) as raised:
+                factory_config.load_config(root)
+        self.assertIn(str(root / ".factory.toml"), str(raised.exception))
+
     def test_missing_file_returns_empty_product_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = factory_config.load_config(Path(tmp))
@@ -110,8 +131,9 @@ class RepoConfigTests(unittest.TestCase):
         self.assertEqual(config.product.scripts, "skills/swu-review/scripts")
 
     def test_factory_core_has_no_product_paths(self) -> None:
-        source = (FACTORY_DIR / "factory.py").read_text(encoding="utf-8")
-        self.assertNotIn("skills/swu-review", source)
+        for name in ("factory.py", "config.py"):
+            source = (FACTORY_DIR / name).read_text(encoding="utf-8")
+            self.assertNotIn("skills/swu-review", source, name)
 
 
 class CollectChecksConfigTests(unittest.TestCase):
@@ -166,11 +188,21 @@ class CollectChecksConfigTests(unittest.TestCase):
             "links",
         })
 
-    def test_mypy_factory_includes_config(self) -> None:
+    def test_mypy_factory_targets_all_factory_modules(self) -> None:
         checks, run = self._collect(FACTORY_DIR.parent)
         self.assertIn("mypy-factory", {check["name"] for check in checks})
         calls = {call.args[0]: call.args[1] for call in run.call_args_list}
-        self.assertIn("factory/config.py", calls["mypy-factory"])
+        self.assertEqual(
+            calls["mypy-factory"],
+            [
+                sys.executable,
+                "-m",
+                "mypy",
+                "factory/factory.py",
+                "factory/oracle.py",
+                "factory/config.py",
+            ],
+        )
 
     def test_missing_product_config_skips_product_checks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

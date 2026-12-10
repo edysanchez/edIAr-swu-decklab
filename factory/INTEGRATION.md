@@ -2,7 +2,8 @@
 
 This layer adds the project-specific parts on top of the factory core:
 
-- `.factory.toml` — the product test/scripts paths used by the check bundle.
+- `.factory.toml` — the product test/scripts paths used by the check bundle;
+  the oracle keeps its own integration script paths.
 - `factory/backlog.json` — the real SWU queue (cleanup, `legality-parity`,
   `suspension-fail-closed`).
 - `factory/oracle.py` — the differential runner over `validate_deck` and

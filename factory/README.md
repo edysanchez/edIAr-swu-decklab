@@ -201,12 +201,16 @@ scripts = "skills/swu-review/scripts"
 ```
 
 The core builds the commands. If the file is missing, `tests` and
-`mypy-scripts` are `SKIP` (NOT RUN); do not add product paths back to
-`factory/factory.py`.
+`mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths
+back to `factory/factory.py`.
 
 Worktrees created before `.factory.toml` existed do not have it. Rebase the
 worktree or copy the file from the control worktree; without it `tests` and
 `mypy-scripts` are `SKIP` and `check` is `NOT RUN`.
+
+A missing file is `SKIP` with the migration hint. An existing file without a
+`[product]` table, or with unknown keys, is `ERROR`; an empty `[product]` table
+is a valid "no product checks" configuration.
 
 This config covers the product **test and script paths**. The data-guard and
 oracle-case paths remain in the core/integration; a generic command-level
@@ -227,9 +231,8 @@ python3 -m pip install ".[dev]"
 `check` does not run the live-data Poggle job. A data-touching change needs a
 targeted live run, as [`docs/templates/pr.md`](docs/templates/pr.md) says.
 
-The path-level configuration lives in `.factory.toml`. A generic command-level
-configuration layer is a later step; the current split keeps the mechanism here
-and the domain data in the integration.
+`product.scripts` is the check-bundle path. The oracle keeps its own integration
+paths in `factory/oracle.py`; changing this key does not move the oracle runner.
 
 ## Domain oracle (integration)
 

@@ -1,0 +1,8 @@
+# Product-specific check inputs for the factory.
+#
+# The factory core builds the commands; this file supplies the paths that
+# belong to the SWU integration.
+
+[product]
+tests = "skills/swu-review/tests"
+scripts = "skills/swu-review/scripts"

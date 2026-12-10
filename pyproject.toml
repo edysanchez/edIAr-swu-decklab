@@ -37,7 +37,7 @@ select = ["E4", "E7", "E9", "F"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-mypy_path = ["skills/swu-review", "skills/swu-review/scripts"]
+mypy_path = ["skills/swu-review", "skills/swu-review/scripts", "factory"]
 files = [
   "skills/swu-review/domain",
   "skills/swu-review/infrastructure",

@@ -182,14 +182,26 @@ allows:
 
 | Check | What it runs |
 |---|---|
-| `tests` | `python3 -m unittest discover -s skills/swu-review/tests` |
+| `tests` | `unittest discover` on `product.tests` from `.factory.toml` |
 | `data-guard` | `git ls-files data skills/data` must be empty |
 | `tooling-tests` | `python3 -m unittest discover -s factory/tests` when present |
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
-| `mypy-scripts` | `python3 -m mypy skills/swu-review/scripts` if available |
-| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py` if available |
+| `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
+| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py factory/config.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
+
+The product-specific inputs live in `.factory.toml`:
+
+```toml
+[product]
+tests = "skills/swu-review/tests"
+scripts = "skills/swu-review/scripts"
+```
+
+The core builds the commands. If the file is missing, `tests` and
+`mypy-scripts` are `SKIP` (NOT RUN); do not add product paths back to
+`factory/factory.py`.
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
 that exits `0` but reports skipped tests is also `SKIP`, not `PASS`. By default

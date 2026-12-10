@@ -15,8 +15,8 @@ of factories, orchestrators, or agents is required.
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| **Core** | `factory/factory.py`, `backlog.example.json`, `README.md`, this guide, `tests/test_factory.py` | Backlog, worktrees, checks, packet, process gates |
-| **Integration** | `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, product fixtures | Project-specific queue, oracle and expected values |
+| **Core** | `factory/factory.py`, `factory/config.py`, `backlog.example.json`, `README.md`, this guide, `tests/test_factory.py` | Backlog, worktrees, checks, config, packet, process gates |
+| **Integration** | `.factory.toml`, `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, product fixtures | Project-specific check paths, queue, oracle and expected values |
 | **Product** | `skills/swu-review/**` | Domain code, tests and schema |
 | **CI** | `.github/workflows/`, `docs/ci.md` | Required checks on a clean clone; workflow triggers and baselines |
 | **Data** | `data/`, `skills/data` | Local card cache; never tracked or redistributed |

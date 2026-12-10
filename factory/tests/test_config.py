@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+FACTORY_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(FACTORY_DIR))
+
+import config as factory_config  # noqa: E402
+
+import factory  # noqa: E402
+
+
+def write_config(root: Path, text: str) -> None:
+    (root / ".factory.toml").write_text(text, encoding="utf-8")
+
+
+def pass_check(name: str) -> dict[str, str]:
+    return {"name": name, "status": "PASS", "detail": "", "output": ""}
+
+
+class ConfigTests(unittest.TestCase):
+    def test_loads_product_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                'tests = "checks/product-tests"\n'
+                'scripts = "checks/product-scripts"\n',
+            )
+            config = factory_config.load_config(root)
+            self.assertEqual(config.source, root / ".factory.toml")
+        self.assertEqual(config.product.tests, "checks/product-tests")
+        self.assertEqual(config.product.scripts, "checks/product-scripts")
+
+    def test_strips_product_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                'tests = "  checks/product-tests  "\n'
+                'scripts = "  checks/product-scripts  "\n',
+            )
+            config = factory_config.load_config(root)
+        self.assertEqual(config.product.tests, "checks/product-tests")
+        self.assertEqual(config.product.scripts, "checks/product-scripts")
+
+    def test_error_includes_config_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "[product]\ntests = 3\n")
+            with self.assertRaises(factory_config.ConfigError) as raised:
+                factory_config.load_config(root)
+        self.assertIn(str(root / ".factory.toml"), str(raised.exception))
+
+    def test_missing_file_returns_empty_product_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = factory_config.load_config(Path(tmp))
+        self.assertIsNone(config.source)
+        self.assertIsNone(config.product.tests)
+        self.assertIsNone(config.product.scripts)
+
+    def test_empty_product_table_is_valid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "[product]\n")
+            config = factory_config.load_config(root)
+            self.assertEqual(config.source, root / ".factory.toml")
+        self.assertIsNone(config.product.tests)
+        self.assertIsNone(config.product.scripts)
+
+    def test_rejects_missing_product_table(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "# no product table\n")
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_malformed_toml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "[product\n")
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_non_utf8_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_bytes(b"\xff")
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_unknown_product_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, '[product]\ntest = "typo"\n')
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_non_table_product(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, 'product = "not-a-table"\n')
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_empty_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, '[product]\ntests = ""\n')
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_non_string_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "[product]\ntests = 3\n")
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+
+class RepoConfigTests(unittest.TestCase):
+    def test_repo_config_preserves_product_paths(self) -> None:
+        config = factory_config.load_config(FACTORY_DIR.parent)
+        self.assertEqual(config.product.tests, "skills/swu-review/tests")
+        self.assertEqual(config.product.scripts, "skills/swu-review/scripts")
+
+    def test_factory_core_has_no_product_paths(self) -> None:
+        for name in ("factory.py", "config.py"):
+            source = (FACTORY_DIR / name).read_text(encoding="utf-8")
+            self.assertNotIn("skills/swu-review", source, name)
+
+
+class CollectChecksConfigTests(unittest.TestCase):
+    def _collect(self, root: Path) -> tuple[list[dict[str, str]], mock.Mock]:
+        with (
+            mock.patch.object(
+                factory,
+                "run_check",
+                side_effect=lambda name, cmd, cwd: pass_check(name),
+            ) as run,
+            mock.patch.object(factory, "module_available", return_value=True),
+            mock.patch.object(factory, "check_data_guard", return_value=pass_check("data-guard")),
+            mock.patch.object(factory, "check_links", return_value=pass_check("links")),
+        ):
+            checks = factory.collect_checks(root)
+        return checks, run
+
+    def test_uses_configured_product_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                'tests = "checks/product-tests"\n'
+                'scripts = "checks/product-scripts"\n',
+            )
+            checks, run = self._collect(root)
+        calls = {call.args[0]: call.args[1] for call in run.call_args_list}
+        self.assertEqual(
+            calls["tests"],
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "checks/product-tests",
+            ],
+        )
+        self.assertEqual(
+            calls["mypy-scripts"],
+            [sys.executable, "-m", "mypy", "checks/product-scripts"],
+        )
+        self.assertEqual({check["name"] for check in checks}, {
+            "tests",
+            "data-guard",
+            "tooling-tests",
+            "ruff",
+            "mypy-core",
+            "mypy-scripts",
+            "mypy-factory",
+            "links",
+        })
+
+    def test_mypy_factory_targets_all_factory_modules(self) -> None:
+        checks, run = self._collect(FACTORY_DIR.parent)
+        self.assertIn("mypy-factory", {check["name"] for check in checks})
+        calls = {call.args[0]: call.args[1] for call in run.call_args_list}
+        self.assertEqual(
+            calls["mypy-factory"],
+            [
+                sys.executable,
+                "-m",
+                "mypy",
+                "factory/factory.py",
+                "factory/oracle.py",
+                "factory/config.py",
+            ],
+        )
+
+    def test_missing_product_config_skips_product_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            checks, run = self._collect(Path(tmp))
+        by_name = {check["name"]: check for check in checks}
+        self.assertEqual(by_name["tests"]["status"], "SKIP")
+        self.assertIn(".factory.toml missing", by_name["tests"]["detail"])
+        self.assertEqual(by_name["mypy-scripts"]["status"], "SKIP")
+        self.assertIn(".factory.toml missing", by_name["mypy-scripts"]["detail"])
+        self.assertNotIn("tests", {call.args[0] for call in run.call_args_list})
+        self.assertNotIn("mypy-scripts", {call.args[0] for call in run.call_args_list})
+
+    def test_empty_product_config_reports_no_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, "[product]\n")
+            checks, _ = self._collect(root)
+        by_name = {check["name"]: check for check in checks}
+        self.assertEqual(by_name["tests"]["status"], "SKIP")
+        self.assertEqual(by_name["tests"]["detail"], "no product tests configured")
+        self.assertEqual(by_name["mypy-scripts"]["status"], "SKIP")
+        self.assertEqual(
+            by_name["mypy-scripts"]["detail"], "no product scripts configured"
+        )
+
+    def test_invalid_config_returns_error_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(root, 'product = "not-a-table"\n')
+            checks, run = self._collect(root)
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(checks[0]["name"], "config")
+        self.assertEqual(checks[0]["status"], "ERROR")
+        run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

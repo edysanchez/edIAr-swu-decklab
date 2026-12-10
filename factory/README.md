@@ -13,9 +13,10 @@ Core vs integration:
 
 - **Core:** CLI, worktree, check, packet, templates, tooling tests and an
   example backlog. It is self-contained.
-- **Integration:** the real backlog, the oracle runner and the project-specific
-  cases. For this repo, the SWU integration adds `backlog.json`, `oracle.py`
-  and `oracle_cases/legality.json`.
+- **Integration:** the path-level check config (`.factory.toml`), the real
+  backlog, the oracle runner and the project-specific cases. For this repo,
+  the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py` and
+  `oracle_cases/legality.json`.
 
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).
@@ -182,14 +183,38 @@ allows:
 
 | Check | What it runs |
 |---|---|
-| `tests` | `python3 -m unittest discover -s skills/swu-review/tests` |
+| `tests` | `unittest discover` on `product.tests` from `.factory.toml` |
 | `data-guard` | `git ls-files data skills/data` must be empty |
 | `tooling-tests` | `python3 -m unittest discover -s factory/tests` when present |
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
-| `mypy-scripts` | `python3 -m mypy skills/swu-review/scripts` if available |
-| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py` if available |
+| `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
+| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py factory/config.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
+
+The product-specific inputs live in `.factory.toml`:
+
+```toml
+[product]
+tests = "skills/swu-review/tests"
+scripts = "skills/swu-review/scripts"
+```
+
+The core builds the commands. If the file is missing, `tests` and
+`mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths
+back to `factory/factory.py`.
+
+Worktrees created before `.factory.toml` existed do not have it. Rebase the
+worktree or copy the file from the control worktree; without it `tests` and
+`mypy-scripts` are `SKIP` and `check` is `NOT RUN`.
+
+A missing file is `SKIP` with the migration hint. An existing file without a
+`[product]` table, or with unknown keys, is `ERROR`; an empty `[product]` table
+is a valid "no product checks" configuration.
+
+This config covers the product **test and script paths**. The data-guard and
+oracle-case paths remain in the core/integration; a generic command-level
+configuration layer is a later step.
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
 that exits `0` but reports skipped tests is also `SKIP`, not `PASS`. By default
@@ -206,9 +231,8 @@ python3 -m pip install ".[dev]"
 `check` does not run the live-data Poggle job. A data-touching change needs a
 targeted live run, as [`docs/templates/pr.md`](docs/templates/pr.md) says.
 
-The default check commands target this repo. A generic configuration layer
-(`.factory.toml`) is a later step; the current split keeps the mechanism here and
-the domain data in the integration.
+`product.scripts` is the check-bundle path. The oracle keeps its own integration
+paths in `factory/oracle.py`; changing this key does not move the oracle runner.
 
 ## Domain oracle (integration)
 

@@ -42,7 +42,7 @@ Run the checks that gate a PR:
 python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
-python3 -m mypy factory/factory.py factory/oracle.py
+python3 -m mypy factory/factory.py factory/oracle.py factory/config.py
 ```
 
 `python3 -m mypy` checks `skills/swu-review/domain/` and
@@ -77,7 +77,7 @@ At the time this pipeline was added:
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
   published in the workflow step summary and in a sticky PR comment.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/`,
-  `factory/factory.py` and `factory/oracle.py`.
+  `factory/factory.py`, `factory/oracle.py` and `factory/config.py`.
 - **Links:** all tracked Markdown local links resolve.
 
 Do not turn these baselines into thresholds until they have been stable for a

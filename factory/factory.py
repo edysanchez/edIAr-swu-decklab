@@ -28,6 +28,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Iterator, NoReturn, cast
 
+from config import ConfigError, load_config
+
 ROOT = Path(__file__).resolve().parents[1]
 FACTORY_DIR = ROOT / "factory"
 ORACLE_CASES = FACTORY_DIR / "oracle_cases" / "legality.json"
@@ -538,14 +540,47 @@ def check_links(cwd: Path) -> dict[str, Any]:
 
 
 def collect_checks(cwd: Path) -> list[dict[str, Any]]:
-    checks = [
-        run_check(
-            "tests",
-            [sys.executable, "-m", "unittest", "discover", "-s", "skills/swu-review/tests"],
-            cwd,
-        ),
-        check_data_guard(cwd),
-    ]
+    try:
+        config = load_config(cwd)
+    except ConfigError as exc:
+        return [
+            {
+                "name": "config",
+                "status": "ERROR",
+                "detail": str(exc),
+                "output": "",
+            }
+        ]
+    checks: list[dict[str, Any]] = []
+    if config.product.tests:
+        checks.append(
+            run_check(
+                "tests",
+                [
+                    sys.executable,
+                    "-m",
+                    "unittest",
+                    "discover",
+                    "-s",
+                    config.product.tests,
+                ],
+                cwd,
+            )
+        )
+    else:
+        checks.append(
+            {
+                "name": "tests",
+                "status": "SKIP",
+                "detail": (
+                    "no product tests configured"
+                    if config.source is not None
+                    else ".factory.toml missing; copy it from the control worktree"
+                ),
+                "output": "",
+            }
+        )
+    checks.append(check_data_guard(cwd))
     if (cwd / "factory/tests").is_dir():
         checks.append(
             run_check(
@@ -576,17 +611,33 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
         )
     if module_available("mypy"):
         checks.append(run_check("mypy-core", [sys.executable, "-m", "mypy"], cwd))
-        checks.append(
-            run_check(
-                "mypy-scripts",
-                [sys.executable, "-m", "mypy", "skills/swu-review/scripts"],
-                cwd,
+        if config.product.scripts:
+            checks.append(
+                run_check(
+                    "mypy-scripts",
+                    [sys.executable, "-m", "mypy", config.product.scripts],
+                    cwd,
+                )
             )
-        )
+        else:
+            checks.append(
+                {
+                    "name": "mypy-scripts",
+                    "status": "SKIP",
+                    "detail": (
+                        "no product scripts configured"
+                        if config.source is not None
+                        else ".factory.toml missing; copy it from the control worktree"
+                    ),
+                    "output": "",
+                }
+            )
         if (cwd / "factory/factory.py").is_file():
             targets = ["factory/factory.py"]
             if (cwd / "factory/oracle.py").is_file():
                 targets.append("factory/oracle.py")
+            if (cwd / "factory/config.py").is_file():
+                targets.append("factory/config.py")
             checks.append(
                 run_check(
                     "mypy-factory",

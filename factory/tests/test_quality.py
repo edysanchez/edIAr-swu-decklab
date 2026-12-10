@@ -121,6 +121,20 @@ class CheckTests(unittest.TestCase):
                 result = quality.check_advisory(root, config)
         self.assertEqual(result["status"], "FAIL")
 
+    def test_missing_module_is_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout="",
+                stderr="No module named ruff",
+            )
+            with mock.patch.object(quality, "run", return_value=proc):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "SKIP")
+
     def test_bad_json_is_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

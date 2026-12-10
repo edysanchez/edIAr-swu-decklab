@@ -94,8 +94,19 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
     except OSError as exc:
         return _result("ERROR", f"cannot run advisory command: {exc}")
     output = (proc.stdout + "\n" + proc.stderr).strip()
-    if proc.returncode not in {0, 1}:
-        return _result("ERROR", f"advisory command exited {proc.returncode}", output)
+    missing_module = (
+        proc.returncode == 1
+        and not proc.stdout.strip()
+        and "No module named" in proc.stderr
+    )
+    if proc.returncode not in {0, 1} or missing_module:
+        status = "SKIP" if missing_module else "ERROR"
+        detail = (
+            "advisory command not available; install .[dev]"
+            if missing_module
+            else f"advisory command exited {proc.returncode}"
+        )
+        return _result(status, detail, output)
     try:
         findings = json.loads(proc.stdout)
         if not isinstance(findings, list) or not all(

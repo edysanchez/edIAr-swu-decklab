@@ -748,7 +748,7 @@ class OracleContractTests(unittest.TestCase):
         os.environ["FACTORY_CONTROL"] = CONTROL_WORKTREE
         self.addCleanup(self._restore_env)
         self._factory_dir_patch = mock.patch.object(
-            factory, "FACTORY_DIR", self.factory_dir
+            common, "FACTORY_DIR", self.factory_dir
         )
         self._factory_dir_patch.start()
         self.addCleanup(self._factory_dir_patch.stop)
@@ -846,7 +846,7 @@ class OracleContractTests(unittest.TestCase):
 
     def test_empty_cases_env_uses_the_default(self) -> None:
         with mock.patch.dict(os.environ, {"FACTORY_ORACLE_CASES": ""}):
-            self.assertEqual(factory.oracle_cases_path(), factory.ORACLE_CASES)
+            self.assertEqual(factory.oracle_cases_path(), common.ORACLE_CASES)
 
     def test_t3_unfrozen_oracle_is_not_run(self) -> None:
         self.cases.write_text(
@@ -1244,7 +1244,7 @@ class NewTransactionTests(unittest.TestCase):
     def test_save_failure_cleans_the_temp_file(self) -> None:
         original = json.loads(self.backlog.read_text(encoding="utf-8"))
         with mock.patch.object(
-            factory.os, "fsync", side_effect=OSError("boom")
+            os, "fsync", side_effect=OSError("boom")
         ):
             with self.assertRaises(factory.FactoryError):
                 factory.save_backlog(original)

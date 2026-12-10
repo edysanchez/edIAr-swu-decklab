@@ -18,6 +18,7 @@ sys.path.insert(0, str(FACTORY_DIR))
 
 import common  # noqa: E402
 import factory  # noqa: E402
+import gitutil  # noqa: E402
 
 EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
 CONTROL_WORKTREE = str(FACTORY_DIR.parent)
@@ -604,7 +605,7 @@ class PacketWorktreeTests(unittest.TestCase):
         os.environ["FACTORY_CONTROL"] = CONTROL_WORKTREE
         self.addCleanup(self._restore_env)
         self._worktrees_patch = mock.patch.object(
-            factory, "DEFAULT_WORKTREES", self.worktrees
+            common, "DEFAULT_WORKTREES", self.worktrees
         )
         self._worktrees_patch.start()
         self.addCleanup(self._worktrees_patch.stop)
@@ -681,7 +682,7 @@ class PacketWorktreeTests(unittest.TestCase):
 
     def test_packet_fails_when_merge_base_is_missing(self) -> None:
         self.add_worktree(f"factory/{self.item_id}")
-        real_git_output = factory.git_output
+        real_git_output = gitutil.git_output
 
         def fake_git_output(
             args: list[str], cwd: Path, **kwargs: object
@@ -691,7 +692,7 @@ class PacketWorktreeTests(unittest.TestCase):
             return real_git_output(args, cwd, **kwargs)
 
         with (
-            mock.patch.object(factory, "git_output", side_effect=fake_git_output),
+            mock.patch.object(gitutil, "git_output", side_effect=fake_git_output),
             mock.patch.object(
                 factory,
                 "collect_checks",
@@ -1312,6 +1313,9 @@ class DataLinkTests(unittest.TestCase):
         self._root_patch = mock.patch.object(factory, "ROOT", self.repo)
         self._root_patch.start()
         self.addCleanup(self._root_patch.stop)
+        self._common_root_patch = mock.patch.object(common, "ROOT", self.repo)
+        self._common_root_patch.start()
+        self.addCleanup(self._common_root_patch.stop)
         self.addCleanup(self._cleanup)
 
     def _restore_env(self) -> None:
@@ -1847,6 +1851,9 @@ class ProveRedTests(unittest.TestCase):
         self._root_patch = mock.patch.object(factory, "ROOT", self.repo)
         self._root_patch.start()
         self.addCleanup(self._root_patch.stop)
+        self._common_root_patch = mock.patch.object(common, "ROOT", self.repo)
+        self._common_root_patch.start()
+        self.addCleanup(self._common_root_patch.stop)
         self.addCleanup(self._cleanup)
 
     def _restore_env(self) -> None:

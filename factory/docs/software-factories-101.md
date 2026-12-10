@@ -15,8 +15,8 @@ of factories, orchestrators, or agents is required.
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| **Core** | `factory/factory.py`, `factory/config.py`, `backlog.example.json`, `README.md`, this guide, `tests/test_factory.py`, `tests/test_config.py` | Backlog, worktrees, checks, config, packet, process gates |
-| **Integration** | `.factory.toml`, `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, product fixtures | Project-specific check paths, queue, oracle and expected values |
+| **Core** | `factory/*.py` except `factory/oracle.py`, `backlog.example.json`, `README.md`, this guide, `factory/tests/test_factory.py`, `factory/tests/test_config.py` | Backlog, worktrees, checks, config, packet, process gates |
+| **Integration** | `.factory.toml`, `factory/backlog.json`, `factory/oracle.py`, `factory/oracle_cases/`, `factory/tests/test_oracle.py`, product fixtures | Project-specific check paths, queue, oracle and expected values |
 | **Product** | `skills/swu-review/**` | Domain code, tests and schema |
 | **CI** | `.github/workflows/`, `docs/ci.md` | Required checks on a clean clone; workflow triggers and baselines |
 | **Data** | `data/`, `skills/data` | Local card cache; never tracked or redistributed |
@@ -837,11 +837,14 @@ Files to read:
 
 - [`../README.md`](../README.md) — the factory contract;
 - [`../backlog.example.json`](../backlog.example.json) — the core example queue;
-- [`../factory.py`](../factory.py) — the CLI;
+- [`../factory.py`](../factory.py) — the thin entrypoint;
+- [`../cli.py`](../cli.py) — the command parser;
+- [`../backlog.py`](../backlog.py) — the queue implementation;
 - [`templates/pr.md`](templates/pr.md) — the PR packet.
 
-The SWU integration adds `factory/backlog.json`, `factory/oracle.py` and
-`factory/oracle_cases/legality.json`. The core does not ship them.
+The SWU integration adds `factory/backlog.json`, `factory/oracle.py`,
+`factory/oracle_cases/legality.json` and `factory/tests/test_oracle.py`. The
+core does not ship them.
 
 ## 12. Status
 

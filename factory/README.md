@@ -11,12 +11,16 @@ a worktree and a packet; the project integration adds the human-frozen oracle.
 
 Core vs integration:
 
-- **Core:** CLI, worktree, check, packet, templates, tooling tests and an
+- **Core:** CLI, worktree, check, packet, templates, core tooling tests and an
   example backlog. It is self-contained.
 - **Integration:** the path-level check config (`.factory.toml`), the real
   backlog, the oracle runner and the project-specific cases. For this repo,
-  the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py` and
-  `oracle_cases/legality.json`.
+  the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py`,
+  `oracle_cases/legality.json` and `factory/tests/test_oracle.py`.
+
+The core entrypoint is `factory/factory.py`; the implementation is split across
+`cli.py`, `backlog.py`, `checks.py`, `worktree.py`, `packet.py`,
+`oracle_gate.py`, `config.py`, `common.py` and `gitutil.py`.
 
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).
@@ -189,7 +193,7 @@ allows:
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
 | `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
-| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py factory/config.py` when present |
+| `mypy-factory` | `python3 -m mypy factory/*.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
 
 The product-specific inputs live in `.factory.toml`:
@@ -202,7 +206,7 @@ scripts = "skills/swu-review/scripts"
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths
-back to `factory/factory.py`.
+back to the core modules.
 
 Worktrees created before `.factory.toml` existed do not have it. Rebase the
 worktree or copy the file from the control worktree; without it `tests` and

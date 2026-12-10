@@ -572,7 +572,11 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
             {
                 "name": "tests",
                 "status": "SKIP",
-                "detail": "no product tests configured",
+                "detail": (
+                    "no product tests configured"
+                    if config.source is not None
+                    else ".factory.toml missing; copy it from the control worktree"
+                ),
                 "output": "",
             }
         )
@@ -620,7 +624,11 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
                 {
                     "name": "mypy-scripts",
                     "status": "SKIP",
-                    "detail": "no product scripts configured",
+                    "detail": (
+                        "no product scripts configured"
+                        if config.source is not None
+                        else ".factory.toml missing; copy it from the control worktree"
+                    ),
                     "output": "",
                 }
             )

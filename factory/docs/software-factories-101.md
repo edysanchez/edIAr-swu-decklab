@@ -793,8 +793,9 @@ factory is the process and the tooling.
 
 **Could it be a separate project?**
 Yes, later. First the loop must work in this repo; then, if there is a second
-consumer, extract the generic part with a `.factory.toml`. The oracle cases stay
-in the product repo.
+consumer, extract the generic part. The path-level `.factory.toml` is already
+the first seam; command-level configuration is later. The oracle cases stay in
+the product repo.
 
 **What is a spike?**
 A small, time-boxed, usually throwaway implementation for learning. It is not

@@ -118,4 +118,4 @@ jobs:
         run: python -m mypy skills/swu-review/scripts
 
       - name: Type check the factory
-        run: python -m mypy factory/factory.py factory/oracle.py
+        run: python -m mypy factory/factory.py factory/oracle.py factory/config.py

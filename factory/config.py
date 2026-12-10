@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 CONFIG_NAME = ".factory.toml"
+PRODUCT_KEYS = {"tests", "scripts"}
 
 
 class ConfigError(ValueError):
@@ -23,15 +24,16 @@ class ProductConfig:
 @dataclass(frozen=True)
 class FactoryConfig:
     product: ProductConfig
+    source: Path | None = None
 
 
-def _product_path(product: dict[str, Any], key: str) -> str | None:
+def _product_path(product: dict[str, Any], key: str, path: Path) -> str | None:
     value = product.get(key)
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
-        raise ConfigError(f"product.{key} must be a non-empty string")
-    return value
+        raise ConfigError(f"{path}: product.{key} must be a non-empty string")
+    return value.strip()
 
 
 def load_config(root: Path) -> FactoryConfig:
@@ -42,15 +44,23 @@ def load_config(root: Path) -> FactoryConfig:
         payload: dict[str, Any] = tomllib.loads(
             path.read_text(encoding="utf-8")
         )
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"{path}: cannot read config: {exc}") from exc
-    product = payload.get("product", {})
+    if "product" not in payload:
+        raise ConfigError(f"{path}: missing [product] table")
+    product = payload["product"]
     if not isinstance(product, dict):
         raise ConfigError(f"{path}: 'product' must be a table")
     product_table = cast(dict[str, Any], product)
+    unknown = set(product_table) - PRODUCT_KEYS
+    if unknown:
+        raise ConfigError(
+            f"{path}: unknown product keys: {', '.join(sorted(unknown))}"
+        )
     return FactoryConfig(
         product=ProductConfig(
-            tests=_product_path(product_table, "tests"),
-            scripts=_product_path(product_table, "scripts"),
-        )
+            tests=_product_path(product_table, "tests", path),
+            scripts=_product_path(product_table, "scripts", path),
+        ),
+        source=path,
     )

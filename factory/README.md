@@ -13,9 +13,10 @@ Core vs integration:
 
 - **Core:** CLI, worktree, check, packet, templates, tooling tests and an
   example backlog. It is self-contained.
-- **Integration:** the real backlog, the oracle runner and the project-specific
-  cases. For this repo, the SWU integration adds `backlog.json`, `oracle.py`
-  and `oracle_cases/legality.json`.
+- **Integration:** the path-level check config (`.factory.toml`), the real
+  backlog, the oracle runner and the project-specific cases. For this repo,
+  the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py` and
+  `oracle_cases/legality.json`.
 
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).
@@ -203,6 +204,14 @@ The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product paths back to
 `factory/factory.py`.
 
+Worktrees created before `.factory.toml` existed do not have it. Rebase the
+worktree or copy the file from the control worktree; without it `tests` and
+`mypy-scripts` are `SKIP` and `check` is `NOT RUN`.
+
+This config covers the product **test and script paths**. The data-guard and
+oracle-case paths remain in the core/integration; a generic command-level
+configuration layer is a later step.
+
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
 that exits `0` but reports skipped tests is also `SKIP`, not `PASS`. By default
 `check` and `packet` exit `2` (NOT RUN) when any check is a `SKIP`; use
@@ -218,9 +227,9 @@ python3 -m pip install ".[dev]"
 `check` does not run the live-data Poggle job. A data-touching change needs a
 targeted live run, as [`docs/templates/pr.md`](docs/templates/pr.md) says.
 
-The default check commands target this repo. A generic configuration layer
-(`.factory.toml`) is a later step; the current split keeps the mechanism here and
-the domain data in the integration.
+The path-level configuration lives in `.factory.toml`. A generic command-level
+configuration layer is a later step; the current split keeps the mechanism here
+and the domain data in the integration.
 
 ## Domain oracle (integration)
 

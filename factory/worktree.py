@@ -100,7 +100,11 @@ def _cmd_new_locked(args: argparse.Namespace) -> int:
 
     base_sha = gitutil.resolve_base(base, common.ROOT)
     branch = f"factory/{item['id'].lower()}"
-    worktree_root = args.worktree_dir or str(common.DEFAULT_WORKTREES)
+    worktree_root = (
+        args.worktree_dir
+        if args.worktree_dir is not None
+        else str(common.DEFAULT_WORKTREES)
+    )
     worktree = Path(worktree_root).expanduser().resolve() / item["id"].lower()
     if worktree.exists():
         raise FactoryError(f"worktree already exists: {worktree}")

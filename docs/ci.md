@@ -67,13 +67,14 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 
 ## Baselines
 
-At the time this pipeline was added:
+Current snapshot — 2026-12-10:
 
-- **Tests:** 84 product tests, 13 Poggle skips without `data/`.
-- **Factory tests:** 155 tooling tests; they need no card data.
-- **Coverage:** about 53% with the synthetic suite; no threshold is enforced.
+- **Tests:** 107 product tests; 13 Poggle skips without `data/`.
+- **Factory tests:** 175 tooling tests; they need no card data.
+- **Coverage:** not enforced; run `python3 -m coverage report -m` for the
+  current value.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
-- **Ruff advisory:** 53 findings: 12 import-sorting and 41 complexity
+- **Ruff advisory:** 49 findings: 9 import-sorting and 40 complexity
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
   published in the workflow step summary and in a sticky PR comment.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and

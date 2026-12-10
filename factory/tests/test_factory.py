@@ -1080,6 +1080,13 @@ class NewTransactionTests(unittest.TestCase):
     def new(self, *extra: str) -> int:
         return self.new_item(self.item_id, *extra)
 
+    def test_new_uses_dynamic_default_worktree_dir(self) -> None:
+        with mock.patch.object(common, "DEFAULT_WORKTREES", self.worktrees):
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = factory.main(["new", self.item_id, "--base", "HEAD"])
+        self.assertEqual(code, 0)
+        self.assertTrue(self.worktree.exists())
+
     def add_item(self) -> str:
         data = json.loads(self.backlog.read_text(encoding="utf-8"))
         item = dict(data["items"][0])

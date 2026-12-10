@@ -11,12 +11,12 @@ a worktree and a packet; the project integration adds the human-frozen oracle.
 
 Core vs integration:
 
-- **Core:** CLI, worktree, check, packet, templates, tooling tests and an
+- **Core:** CLI, worktree, check, packet, templates, core tooling tests and an
   example backlog. It is self-contained.
 - **Integration:** the path-level check config (`.factory.toml`), the real
   backlog, the oracle runner and the project-specific cases. For this repo,
-  the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py` and
-  `oracle_cases/legality.json`.
+  the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py`,
+  `oracle_cases/legality.json` and `factory/tests/test_oracle.py`.
 
 The core entrypoint is `factory/factory.py`; the implementation is split across
 `cli.py`, `backlog.py`, `checks.py`, `worktree.py`, `packet.py`,

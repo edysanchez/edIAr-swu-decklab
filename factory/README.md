@@ -229,9 +229,10 @@ A missing file is `SKIP` with the migration hint. An existing file without a
 `[product]` table, or with unknown keys, is `ERROR`; an empty `[product]` table
 is a valid "no product checks" configuration.
 
-This config covers the product **test and script paths**. The data-guard and
-oracle-case paths remain in the core/integration; a generic command-level
-configuration layer is a later step.
+This config covers the product **test and script paths** and the **quality
+policy** (advisory command and baseline). The data-guard and oracle-case paths
+remain in the core/integration; a generic command-level configuration layer is
+a later step.
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
 that exits `0` but reports skipped tests is also `SKIP`, not `PASS`. By default

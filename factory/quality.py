@@ -135,7 +135,7 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
     except (json.JSONDecodeError, ValueError) as exc:
         return _result("ERROR", f"invalid advisory output: {exc}", output)
     verdict = evaluate(summarize(findings), baseline)
-    return _result(verdict["status"], verdict["detail"])
+    return _result(verdict["status"], verdict["detail"], output)
 
 
 def main(argv: list[str] | None = None) -> int:

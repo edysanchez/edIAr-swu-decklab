@@ -129,6 +129,7 @@ class CheckTests(unittest.TestCase):
             with mock.patch.object(quality, "run", return_value=proc):
                 result = quality.check_advisory(root, config)
         self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(result["output"])
 
     def test_missing_module_is_skip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -205,12 +206,14 @@ class MainTests(unittest.TestCase):
                     code,
                 )
 
-    def test_repo_baseline_matches_current_advisory(self) -> None:
+    def test_tracked_baseline_file(self) -> None:
         config = factory_config.load_config(FACTORY_DIR.parent)
         baseline = quality.load_baseline(
             FACTORY_DIR.parent / config.quality.baseline
         )
         self.assertEqual(baseline.total, 49)
+        self.assertEqual(baseline.import_sorting, 9)
+        self.assertEqual(baseline.complexity, 40)
 
 if __name__ == "__main__":
     unittest.main()

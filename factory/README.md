@@ -18,6 +18,10 @@ Core vs integration:
   the SWU integration adds `.factory.toml`, `backlog.json`, `oracle.py` and
   `oracle_cases/legality.json`.
 
+The core entrypoint is `factory/factory.py`; the implementation is split across
+`cli.py`, `backlog.py`, `checks.py`, `worktree.py`, `packet.py`,
+`oracle_gate.py`, `config.py`, `common.py` and `gitutil.py`.
+
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).
 
@@ -189,7 +193,7 @@ allows:
 | `ruff` | `python3 -m ruff check .` if available |
 | `mypy-core` | `python3 -m mypy` if available |
 | `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
-| `mypy-factory` | `python3 -m mypy factory/factory.py factory/oracle.py factory/config.py` when present |
+| `mypy-factory` | `python3 -m mypy factory/*.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
 
 The product-specific inputs live in `.factory.toml`:

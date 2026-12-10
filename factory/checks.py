@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -17,7 +19,7 @@ from common import (
     LINK_RE,
 )
 from config import ConfigError, load_config
-from gitutil import run
+from gitutil import require_worktree, resolve_worktree, run
 
 
 def module_available(name: str) -> bool:
@@ -232,11 +234,10 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
                 }
             )
         if (cwd / "factory/factory.py").is_file():
-            targets = ["factory/factory.py"]
-            if (cwd / "factory/oracle.py").is_file():
-                targets.append("factory/oracle.py")
-            if (cwd / "factory/config.py").is_file():
-                targets.append("factory/config.py")
+            targets = sorted(
+                str(path.relative_to(cwd))
+                for path in (cwd / "factory").glob("*.py")
+            )
             checks.append(
                 run_check(
                     "mypy-factory",
@@ -316,3 +317,33 @@ def print_checks(checks: list[dict[str, Any]], show_output: bool = False) -> Non
             print()
             print(check["output"])
             print()
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    cwd = resolve_worktree(args.worktree)
+    require_worktree(cwd)
+    checks = collect_checks(cwd)
+    code, label = gate_result(checks, allow_skip=args.allow_skip)
+    passed, failed, skipped, errors = gate_counts(checks)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "checks": checks,
+                    "summary": {
+                        "status": label,
+                        "exit_code": code,
+                        "passed": passed,
+                        "failed": failed,
+                        "skipped": skipped,
+                        "errors": errors,
+                    },
+                },
+                indent=2,
+            )
+        )
+    else:
+        print_checks(checks, show_output=args.show_output)
+        print()
+        print(f"Summary: {gate_summary(checks, allow_skip=args.allow_skip)}")
+    return code

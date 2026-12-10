@@ -42,7 +42,7 @@ Run the checks that gate a PR:
 python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
-python3 -m mypy factory/factory.py factory/oracle.py factory/config.py
+python3 -m mypy factory/*.py
 ```
 
 `python3 -m mypy` checks `skills/swu-review/domain/` and

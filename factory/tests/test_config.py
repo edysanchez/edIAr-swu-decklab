@@ -9,9 +9,8 @@ from unittest import mock
 FACTORY_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FACTORY_DIR))
 
+import checks  # noqa: E402
 import config as factory_config  # noqa: E402
-
-import factory  # noqa: E402
 
 
 def write_config(root: Path, text: str) -> None:
@@ -140,16 +139,16 @@ class CollectChecksConfigTests(unittest.TestCase):
     def _collect(self, root: Path) -> tuple[list[dict[str, str]], mock.Mock]:
         with (
             mock.patch.object(
-                factory,
+                checks,
                 "run_check",
                 side_effect=lambda name, cmd, cwd: pass_check(name),
             ) as run,
-            mock.patch.object(factory, "module_available", return_value=True),
-            mock.patch.object(factory, "check_data_guard", return_value=pass_check("data-guard")),
-            mock.patch.object(factory, "check_links", return_value=pass_check("links")),
+            mock.patch.object(checks, "module_available", return_value=True),
+            mock.patch.object(checks, "check_data_guard", return_value=pass_check("data-guard")),
+            mock.patch.object(checks, "check_links", return_value=pass_check("links")),
         ):
-            checks = factory.collect_checks(root)
-        return checks, run
+            checks_result = checks.collect_checks(root)
+        return checks_result, run
 
     def test_uses_configured_product_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

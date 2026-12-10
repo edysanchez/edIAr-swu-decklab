@@ -78,7 +78,7 @@ Stop before creating a worktree if:
 - the item is missing, `done`, or not `ready`;
 - WIP is already at the limit;
 - the scope, acceptance or tier is unclear or contradictory;
-- the item is T3 without frozen oracle cases;
+- the item is T3 without at least one declared/frozen oracle case;
 - the work would need a second item's files.
 
 ## Start
@@ -130,10 +130,11 @@ python3 factory/factory.py review <id>
 python3 factory/factory.py packet <id> --worktree <item-worktree> --out <path>
 ```
 
-Exit codes: `0` PASS, `1` FAIL, `2` NOT RUN, `3` ERROR. `SKIP` means NOT RUN;
-install the missing tool or data instead of waiving it. A waiver is a human
-decision and must be recorded in the PR or handoff; the packet has no waiver
-field.
+`check`, `oracle` and `packet` use `0` PASS, `1` FAIL, `2` NOT RUN,
+`3` ERROR. Plain `review` is a status transition and returns `0`/`3`;
+`review --packet` returns the packet gate. `SKIP` means NOT RUN; install the
+missing tool or data instead of waiving it. A waiver is a human decision and
+must be recorded in the PR or handoff; the packet has no waiver field.
 
 The packet is the evidence for review. Generate it with `--out` to a private
 path, check it for secrets, private URLs and personal data, and attach it only
@@ -145,7 +146,7 @@ if the PR is allowed to be public.
 |---|---|---|---|
 | T0/T1 docs, tests, tooling | the item's acceptance test (docs link check only for docs-only), `check`, oracle if declared, `review`, packet | quick review; merge | check table, oracle if declared, packet |
 | T2 engine behaviour | short design, differential tests, `check` plus oracle if declared, `review`, packet | design review **before** implementation; merge after | design note, check table, oracle |
-| T3 rules, legality, data | implement against a **frozen** oracle, `check` plus oracle, targeted live-data run if `data_touch: true`, `review`, packet | freeze/domain sign-off **before** implementation; merge | all declared cases pass, `frozen_by` not `proposed...`, live-data result, packet |
+| T3 rules, legality, data | implement against a **frozen** oracle, run the whole cases file, targeted live-data run if `data_touch: true`, `review`, packet | freeze/domain sign-off **before** implementation; merge | oracle PASS (whole cases file), `frozen_by` not `proposed...`, live-data result if `data_touch`, packet |
 | T4 scope, architecture | stop at design; do not implement | human-led design; merge | design note, decision |
 
 An agent may propose a tier, never lower one. If the tier is ambiguous, use the

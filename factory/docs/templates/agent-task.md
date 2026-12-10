@@ -48,8 +48,9 @@ One paragraph. What must be true when this task is done.
 
 - [ ] ...
 - [ ] `python3 factory/factory.py check --worktree <worktree>` PASS
-- [ ] Oracle PASS if the item declares cases or is T3; `frozen_by` is not
-      `proposed...`
+- [ ] Oracle PASS (whole cases file) if the item declares cases or is T3;
+      `frozen_by` is not `proposed...`
+- [ ] T3 has at least one declared/frozen oracle case; `oracle: []` is NOT RUN
 - [ ] Targeted live-data run if `data_touch: true`
 - [ ] Packet generated and reviewed by someone other than the implementer
 - [ ] No new skips, no tracked or modified card data
@@ -78,6 +79,8 @@ python3 factory/factory.py packet <ID> --worktree <worktree> --out <packet>
 - merge;
 - `python3 factory/factory.py new <ID> --force` or any WIP exception;
 - `--allow-unfrozen` or any shadow oracle waiver;
+- a T3 item with no declared/frozen oracle case; stop before running the
+  whole-file oracle and treating a pass as T3 evidence;
 - a `data_touch: true` item without its targeted live-data run; stop instead of
   reporting it as a waiver;
 - freezing or editing oracle values, `expected` or `frozen_by`;

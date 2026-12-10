@@ -33,7 +33,8 @@ Rules:
   declares cases **or is T3**, then
   `python3 factory/factory.py review <id>` and
   `python3 factory/factory.py packet <id> --worktree <item-worktree>`.
-  Stop after a green packet and a draft PR.
+  A T3 with no declared/frozen oracle case is NOT RUN; stop instead of treating
+  a whole-file oracle pass as evidence. Stop after a green packet and a draft PR.
 - Do not approve or dismiss a review of your own PR, and do not count your own
   packet check as an independent review. A separate human or review-only agent
   must review the packet.

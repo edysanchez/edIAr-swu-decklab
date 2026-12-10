@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -44,6 +46,13 @@ class BaselineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "baseline.json"
             path.write_text('{"total": 2}', encoding="utf-8")
+            with self.assertRaises(quality.QualityError):
+                quality.load_baseline(path)
+
+    def test_rejects_non_utf8_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "baseline.json"
+            path.write_bytes(b"\xff")
             with self.assertRaises(quality.QualityError):
                 quality.load_baseline(path)
 
@@ -135,6 +144,28 @@ class CheckTests(unittest.TestCase):
                 result = quality.check_advisory(root, config)
         self.assertEqual(result["status"], "SKIP")
 
+    def test_missing_executable_is_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            with mock.patch.object(
+                quality, "run", side_effect=FileNotFoundError("missing")
+            ):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "SKIP")
+
+    def test_timeout_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            with mock.patch.object(
+                quality,
+                "run",
+                side_effect=subprocess.TimeoutExpired(["ruff"], 1),
+            ):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "ERROR")
+
     def test_bad_json_is_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -146,6 +177,40 @@ class CheckTests(unittest.TestCase):
                 result = quality.check_advisory(root, config)
         self.assertEqual(result["status"], "ERROR")
 
+
+class MainTests(unittest.TestCase):
+    def test_exit_codes(self) -> None:
+        for status, code in (
+            ("PASS", 0),
+            ("FAIL", 1),
+            ("SKIP", 2),
+            ("ERROR", 3),
+        ):
+            result = {
+                "name": "quality-advisory",
+                "status": status,
+                "detail": "",
+                "output": "",
+            }
+            with (
+                mock.patch.object(
+                    quality, "check_advisory", return_value=result
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(
+                    quality.main(
+                        ["--check", "--worktree", str(FACTORY_DIR.parent)]
+                    ),
+                    code,
+                )
+
+    def test_repo_baseline_matches_current_advisory(self) -> None:
+        config = factory_config.load_config(FACTORY_DIR.parent)
+        baseline = quality.load_baseline(
+            FACTORY_DIR.parent / config.quality.baseline
+        )
+        self.assertEqual(baseline.total, 49)
 
 if __name__ == "__main__":
     unittest.main()

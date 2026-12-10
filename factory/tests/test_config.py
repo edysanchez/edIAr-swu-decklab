@@ -118,6 +118,30 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.quality.advisory_command, ("ruff", "check"))
         self.assertEqual(config.quality.baseline, "baseline.json")
 
+    def test_strips_quality_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                '[quality]\n'
+                'advisory_command = ["  ruff  ", " check "]\n'
+                'baseline = "baseline.json"\n',
+            )
+            config = factory_config.load_config(root)
+        self.assertEqual(config.quality.advisory_command, ("ruff", "check"))
+
+    def test_rejects_partial_quality_config(self) -> None:
+        for text in (
+            '[product]\n[quality]\nadvisory_command = ["ruff"]\n',
+            '[product]\n[quality]\nbaseline = "baseline.json"\n',
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_config(root, text)
+                with self.assertRaises(factory_config.ConfigError):
+                    factory_config.load_config(root)
+
     def test_rejects_unknown_quality_key(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

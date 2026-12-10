@@ -1,9 +1,13 @@
-"""Advisory-count ratchet shared by factory check and CI."""
+"""Advisory-count ratchet shared by factory check and CI.
+
+The gate is total-only; import-sorting and complexity counts are informational.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,7 +31,7 @@ class Baseline:
 def load_baseline(path: Path) -> Baseline:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise QualityError(f"{path}: cannot read baseline: {exc}") from exc
     if not isinstance(payload, dict):
         raise QualityError(f"{path}: baseline must be an object")
@@ -81,6 +85,21 @@ def _result(status: str, detail: str, output: str = "") -> dict[str, Any]:
     }
 
 
+def _run_advisory(
+    command: tuple[str, ...], cwd: Path
+) -> tuple[subprocess.CompletedProcess[str] | None, dict[str, Any] | None]:
+    try:
+        return run(list(command), cwd=cwd), None
+    except FileNotFoundError:
+        return None, _result(
+            "SKIP", "advisory command not available; install .[dev]"
+        )
+    except subprocess.TimeoutExpired:
+        return None, _result("ERROR", "advisory command timed out")
+    except OSError as exc:
+        return None, _result("ERROR", f"cannot run advisory command: {exc}")
+
+
 def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
     quality = config.quality
     if not quality.advisory_command or not quality.baseline:
@@ -89,10 +108,10 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
         baseline = load_baseline(cwd / quality.baseline)
     except QualityError as exc:
         return _result("ERROR", str(exc))
-    try:
-        proc = run(list(quality.advisory_command), cwd=cwd)
-    except OSError as exc:
-        return _result("ERROR", f"cannot run advisory command: {exc}")
+    proc, error = _run_advisory(quality.advisory_command, cwd)
+    if error is not None:
+        return error
+    assert proc is not None
     output = (proc.stdout + "\n" + proc.stderr).strip()
     missing_module = (
         proc.returncode == 1
@@ -135,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2))
     else:
         print(f"{result['name']}: {result['status']} — {result['detail']}")
+        if result["status"] in {"FAIL", "ERROR"} and result["output"]:
+            print(result["output"])
     return {
         "PASS": EXIT_PASS,
         "FAIL": EXIT_FAIL,

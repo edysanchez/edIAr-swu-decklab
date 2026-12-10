@@ -47,9 +47,6 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Advisory ratchet
-        run: python3 factory/quality.py --check
-
       - name: Publish advisory findings to the PR
         if: >-
           github.event_name == 'pull_request' &&
@@ -100,6 +97,9 @@ jobs:
                 body,
               });
             }
+
+      - name: Advisory ratchet
+        run: python3 factory/quality.py --check
 
   mypy:
     runs-on: ubuntu-latest

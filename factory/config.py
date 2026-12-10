@@ -72,9 +72,17 @@ def _quality_config(payload: dict[str, Any], path: Path) -> QualityConfig:
         raise ConfigError(
             f"{path}: quality.baseline must be a non-empty string"
         )
+    command_value = (
+        tuple(part.strip() for part in command) if command is not None else None
+    )
+    baseline_value = baseline.strip() if baseline is not None else None
+    if (command_value is None) != (baseline_value is None):
+        raise ConfigError(
+            f"{path}: quality requires both advisory_command and baseline"
+        )
     return QualityConfig(
-        advisory_command=tuple(command) if command is not None else None,
-        baseline=baseline.strip() if baseline is not None else None,
+        advisory_command=command_value,
+        baseline=baseline_value,
     )
 
 

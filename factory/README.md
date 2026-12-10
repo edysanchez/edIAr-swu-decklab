@@ -20,7 +20,7 @@ Core vs integration:
 
 The core entrypoint is `factory/factory.py`; the implementation is split across
 `cli.py`, `backlog.py`, `checks.py`, `worktree.py`, `packet.py`,
-`oracle_gate.py`, `config.py`, `common.py` and `gitutil.py`.
+`oracle_gate.py`, `config.py`, `quality.py`, `common.py` and `gitutil.py`.
 
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).

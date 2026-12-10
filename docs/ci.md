@@ -71,7 +71,7 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 Current snapshot — 2026-12-10:
 
 - **Tests:** 107 product tests; 13 Poggle skips without `data/`.
-- **Factory tests:** 190 tooling tests; they need no card data.
+- **Factory tests:** 197 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
@@ -84,8 +84,9 @@ Current snapshot — 2026-12-10:
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.
 
-Do not turn these baselines into thresholds until they have been stable for a
-few changes. Coverage is a visibility tool, not a target.
+The advisory ratchet is the only threshold: it fails on an increase and allows
+decreases. Do not turn the other numbers into targets; coverage is a visibility
+tool, not a target.
 
 ## Required checks
 
@@ -108,9 +109,9 @@ action majors (`actions/checkout@v7`, `actions/setup-python@v7`).
 
 ## Not in the pipeline yet
 
-- `I` (import sorting) and complexity are advisory. The next ruff phase fixes
-  the import order in one commit and makes `I` blocking; after that, add `B`,
-  `UP`, `SIM`, `C4`, `RUF`, then make complexity blocking.
+- `I` (import sorting) and complexity are advisory but ratcheted. The next ruff
+  phase fixes the import order in one commit and makes `I` blocking; after
+  that, add `B`, `UP`, `SIM`, `C4`, `RUF`, then make complexity blocking.
 - `ruff format --check` — needs a dedicated formatting commit first.
 - Removing `Any` from the JSON/card boundaries — the next typing ratchet.
 - A coverage threshold — the suite still skips the real-data contract.

@@ -3,10 +3,10 @@
 **Volatile snapshot. Not merge evidence.** The 101 guide does not depend on
 this page.
 
-- Last updated: 2026-12-09.
-- Verified commit: `9e5670e` (`main`).
-- Last validation: main CI on `9e5670e`; local link check and
-  `factory check --allow-skip` on 2026-12-09.
+- Last updated: 2026-12-10.
+- Verified commit: `61121f9` (`main`).
+- Last validation: main CI on `61121f9`; local `factory check` **8/8** on
+  2026-12-10.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
 - Stale after: 7 days without validation, or immediately when a listed PR
@@ -17,11 +17,11 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10) + hardening (#14) + docs contract (#15) + SWU integration (#12) + P0-2 parity (#13) + factory closeout (#17) + Dependabot (#18) + metrics contract (#19) |
-| #17 `docs/backlog-legality-policy` | merged | Close legality-parity; queue legality-policy |
-| #18 `dependabot/pip/coverage-7.18.0` | merged | Coverage 7.18.0 |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22) |
 | #19 `docs/factory-metrics` | merged | `review_rounds` / `rework_commits` contract |
-| `factory-config` | ready, next | Move product check commands into config (P2-13) |
+| #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
+| #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
+| `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | ready, later | Split the factory core into modules |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
@@ -29,8 +29,8 @@ this page.
 
 | Ref | Factory tests | Product tests |
 |---|---:|---:|
-| `main` | 155 | 107 |
-| #13 (merged) | 155 | 107 |
+| `main` | 174 | 107 |
+| #22 (merged) | 174 | 107 |
 
 ## Oracle
 
@@ -42,10 +42,9 @@ this page.
 
 ## Next
 
-1. Start `factory-config` (P2-13) with WIP=1.
-2. Finish `factory-modularize`.
-3. Record the P0-2 pilot go/no-go.
-4. Start `legality-policy` or `suspension-fail-closed`.
+1. Start `factory-modularize` (factory track) with WIP=1.
+2. Run the factory quality baseline after the split.
+3. Keep `legality-policy` as next in the product queue.
 
 ## Not in the status
 
@@ -56,7 +55,7 @@ this page.
 
 ## Update checklist
 
-1. Re-run the local link check and `factory check --allow-skip`.
+1. Re-run the local link check and `factory check`.
 2. Update the PR/branch table, counts and oracle state.
 3. Update `Last updated` and `Verified commit`.
 4. If a listed PR merged or closed, update immediately and note it in the next

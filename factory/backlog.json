@@ -147,7 +147,7 @@
     {
       "id": "factory-config",
       "title": "Move product-specific check commands into factory config",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,

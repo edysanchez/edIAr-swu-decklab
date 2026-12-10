@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import quality
 from common import (
     EXIT_ERROR,
     EXIT_FAIL,
@@ -265,6 +266,7 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
                 }
             )
     checks.append(check_links(cwd))
+    checks.append(quality.check_advisory(cwd, config))
     return checks
 
 

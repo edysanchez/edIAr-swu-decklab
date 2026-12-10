@@ -8,7 +8,7 @@ that only deterministic, offline checks can become required.
 | Workflow | Trigger | Gate | What it does |
 |---|---|---|---|
 | `tests` | push to `main`, PR to `main` | Required | Data-free `unittest` suite, factory tooling tests, coverage report, no tracked card data |
-| `quality` | push to `main`, PR to `main` | Ruff minimal required; import sorting and complexity advisory; mypy strict required for `domain/` + `infrastructure/`, `scripts/` and `factory/*.py` | Lint and type checks |
+| `quality` | push to `main`, PR to `main` | Ruff minimal required; import sorting and complexity advisory with a ratchet; mypy strict required for `domain/` + `infrastructure/`, `scripts/` and `factory/*.py` | Lint, ratchet and type checks |
 | `docs` | PR to `main`; weekly schedule; manual | Local links on PR; external links on schedule | Markdown link check |
 | `live-data` | Weekly schedule; manual | Never a PR gate | Fetch the real catalogue and run the Poggle contract test |
 
@@ -43,6 +43,7 @@ python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
 python3 -m mypy factory/*.py
+python3 factory/quality.py --check
 ```
 
 `python3 -m mypy` checks `skills/swu-review/domain/` and
@@ -70,13 +71,15 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 Current snapshot — 2026-12-10:
 
 - **Tests:** 107 product tests; 13 Poggle skips without `data/`.
-- **Factory tests:** 176 tooling tests; they need no card data.
+- **Factory tests:** 189 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
 - **Ruff advisory:** 49 findings: 9 import-sorting and 40 complexity
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
-  published in the workflow step summary and in a sticky PR comment.
+  published in the workflow step summary and in a sticky PR comment. The
+  `factory/quality.py --check` ratchet fails if the total rises above
+  `factory/quality-baseline.json`.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.

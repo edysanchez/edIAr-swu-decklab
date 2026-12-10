@@ -195,14 +195,27 @@ allows:
 | `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
 | `mypy-factory` | `python3 -m mypy factory/*.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
+| `quality-advisory` | configured Ruff advisory baseline; fails when the total increases |
 
-The product-specific inputs live in `.factory.toml`:
+The check inputs live in `.factory.toml`:
 
 ```toml
 [product]
 tests = "skills/swu-review/tests"
 scripts = "skills/swu-review/scripts"
+
+[quality]
+advisory_command = [
+  "python3", "-m", "ruff", "check", ".",
+  "--select", "I,C90,PLR0911,PLR0912,PLR0913,PLR0915",
+  "--output-format=json",
+]
+baseline = "factory/quality-baseline.json"
 ```
+
+The quality ratchet fails when the advisory total is above the tracked
+baseline. A decrease is a pass; update the baseline manually after a reviewed
+cleanup. Missing `[quality]` leaves the check `SKIP`.
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths

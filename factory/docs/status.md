@@ -26,7 +26,7 @@ this page.
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
 | `factory-quality` | ready, next (T2) | Per-category ratchet semantics |
-| `factory-quality-invocation` | ready, later (T1) | `{python}`, `--check` and CI single-source |
+| `factory-quality-invocation` | ready, next (T1) | `{python}`, `--check` and CI single-source |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Counts

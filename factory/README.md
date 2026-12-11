@@ -20,7 +20,7 @@ Core vs integration:
 
 The core entrypoint is `factory/factory.py`; the implementation is split across
 `cli.py`, `backlog.py`, `checks.py`, `worktree.py`, `packet.py`,
-`oracle_gate.py`, `config.py`, `common.py` and `gitutil.py`.
+`oracle_gate.py`, `config.py`, `quality.py`, `common.py` and `gitutil.py`.
 
 New to software factories? Read the illustrated introduction:
 [Software Factories 101](docs/software-factories-101.md).
@@ -195,14 +195,27 @@ allows:
 | `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
 | `mypy-factory` | `python3 -m mypy factory/*.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
+| `quality-advisory` | configured Ruff advisory baseline; fails when the total increases |
 
-The product-specific inputs live in `.factory.toml`:
+The check inputs live in `.factory.toml`:
 
 ```toml
 [product]
 tests = "skills/swu-review/tests"
 scripts = "skills/swu-review/scripts"
+
+[quality]
+advisory_command = [
+  "python3", "-m", "ruff", "check", ".",
+  "--select", "I,C90,PLR0911,PLR0912,PLR0913,PLR0915",
+  "--output-format=json",
+]
+baseline = "factory/quality-baseline.json"
 ```
+
+The quality ratchet fails when the advisory total is above the tracked
+baseline. A decrease is a pass; update the baseline manually after a reviewed
+cleanup. Missing `[quality]` leaves the check `SKIP`.
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths
@@ -216,9 +229,10 @@ A missing file is `SKIP` with the migration hint. An existing file without a
 `[product]` table, or with unknown keys, is `ERROR`; an empty `[product]` table
 is a valid "no product checks" configuration.
 
-This config covers the product **test and script paths**. The data-guard and
-oracle-case paths remain in the core/integration; a generic command-level
-configuration layer is a later step.
+This config covers the product **test and script paths** and the **quality
+policy** (advisory command and baseline). The data-guard and oracle-case paths
+remain in the core/integration; a generic command-level configuration layer is
+a later step.
 
 If `ruff` or `mypy` is missing, the check is `SKIP`, not `PASS`. A test command
 that exits `0` but reports skipped tests is also `SKIP`, not `PASS`. By default

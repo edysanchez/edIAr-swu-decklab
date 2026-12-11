@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ sys.path.insert(0, str(FACTORY_DIR))
 
 import checks  # noqa: E402
 import config as factory_config  # noqa: E402
+import quality  # noqa: E402
 
 
 def write_config(root: Path, text: str) -> None:
@@ -101,6 +104,64 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(factory_config.ConfigError):
                 factory_config.load_config(root)
 
+    def test_loads_quality_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                '[quality]\n'
+                'advisory_command = ["ruff", "check"]\n'
+                'baseline = "baseline.json"\n',
+            )
+            config = factory_config.load_config(root)
+        self.assertEqual(config.quality.advisory_command, ("ruff", "check"))
+        self.assertEqual(config.quality.baseline, "baseline.json")
+
+    def test_strips_quality_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n'
+                '[quality]\n'
+                'advisory_command = ["  ruff  ", " check "]\n'
+                'baseline = "baseline.json"\n',
+            )
+            config = factory_config.load_config(root)
+        self.assertEqual(config.quality.advisory_command, ("ruff", "check"))
+
+    def test_rejects_partial_quality_config(self) -> None:
+        for text in (
+            '[product]\n[quality]\nadvisory_command = ["ruff"]\n',
+            '[product]\n[quality]\nbaseline = "baseline.json"\n',
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_config(root, text)
+                with self.assertRaises(factory_config.ConfigError):
+                    factory_config.load_config(root)
+
+    def test_rejects_unknown_quality_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n[quality]\nunknown = "x"\n',
+            )
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_invalid_quality_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n[quality]\nadvisory_command = "ruff"\n',
+            )
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
     def test_rejects_non_table_product(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -128,6 +189,9 @@ class RepoConfigTests(unittest.TestCase):
         config = factory_config.load_config(FACTORY_DIR.parent)
         self.assertEqual(config.product.tests, "skills/swu-review/tests")
         self.assertEqual(config.product.scripts, "skills/swu-review/scripts")
+        self.assertEqual(
+            config.quality.baseline, "factory/quality-baseline.json"
+        )
 
     def test_factory_core_has_no_product_paths(self) -> None:
         core = sorted(
@@ -141,6 +205,13 @@ class RepoConfigTests(unittest.TestCase):
 
 class CollectChecksConfigTests(unittest.TestCase):
     def _collect(self, root: Path) -> tuple[list[dict[str, str]], mock.Mock]:
+        advisory = [{"code": "I001"}] * 9 + [{"code": "C901"}] * 40
+        proc = subprocess.CompletedProcess(
+            args=["ruff"],
+            returncode=1,
+            stdout=json.dumps(advisory),
+            stderr="",
+        )
         with (
             mock.patch.object(
                 checks,
@@ -150,6 +221,7 @@ class CollectChecksConfigTests(unittest.TestCase):
             mock.patch.object(checks, "module_available", return_value=True),
             mock.patch.object(checks, "check_data_guard", return_value=pass_check("data-guard")),
             mock.patch.object(checks, "check_links", return_value=pass_check("links")),
+            mock.patch.object(quality, "run", return_value=proc),
         ):
             checks_result = checks.collect_checks(root)
         return checks_result, run
@@ -189,6 +261,7 @@ class CollectChecksConfigTests(unittest.TestCase):
             "mypy-scripts",
             "mypy-factory",
             "links",
+            "quality-advisory",
         })
 
     def test_mypy_factory_targets_all_factory_modules(self) -> None:
@@ -211,6 +284,7 @@ class CollectChecksConfigTests(unittest.TestCase):
                 "factory/oracle.py",
                 "factory/oracle_gate.py",
                 "factory/packet.py",
+                "factory/quality.py",
                 "factory/worktree.py",
             ],
         )

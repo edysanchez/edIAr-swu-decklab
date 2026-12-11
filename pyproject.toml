@@ -31,8 +31,8 @@ extend-exclude = ["data", ".local", "reports"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
-# Phase 1: `I` (import sorting) and the complexity rules are advisory in
-# quality.yml. Move them here once their baselines are green.
+# Phase 1: `I` (import sorting) and the complexity rules are advisory with a
+# ratchet in quality.yml. Move them here once their baselines are clean.
 
 [tool.mypy]
 strict = true

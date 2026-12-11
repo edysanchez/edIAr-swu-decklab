@@ -1,8 +1,16 @@
 # Product-specific check inputs for the factory.
 #
 # The factory core builds the commands; this file supplies the paths that
-# belong to the SWU integration.
+# belong to the SWU integration and the advisory quality policy.
 
 [product]
 tests = "skills/swu-review/tests"
 scripts = "skills/swu-review/scripts"
+
+[quality]
+advisory_command = [
+  "python3", "-m", "ruff", "check", ".",
+  "--select", "I,C90,PLR0911,PLR0912,PLR0913,PLR0915",
+  "--output-format=json",
+]
+baseline = "factory/quality-baseline.json"

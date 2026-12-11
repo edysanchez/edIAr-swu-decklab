@@ -98,6 +98,10 @@ jobs:
               });
             }
 
+      - name: Advisory ratchet
+        if: always()
+        run: python3 factory/quality.py --check
+
   mypy:
     runs-on: ubuntu-latest
     timeout-minutes: 10

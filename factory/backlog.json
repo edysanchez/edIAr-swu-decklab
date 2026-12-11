@@ -187,7 +187,7 @@
     {
       "id": "quality-ratchet",
       "title": "Ratchet the Ruff advisory baseline",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,
@@ -203,6 +203,55 @@
       "oracle": [],
       "source": "local quality discussion 2026-12-10; code-health SF-7",
       "notes": "First quality item after factory-modularize. Do not combine with the ruff/mypy cleanup."
+    },
+    {
+      "id": "factory-quality",
+      "title": "Compare the advisory ratchet per category",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T2",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Change the advisory ratchet from total-only to per-category: any category above its baseline fails, regardless of the total, including when the total falls. Classify the configured codes explicitly (I001 and I002 import-sorting; C901, PLR0911, PLR0912, PLR0913 and PLR0915 complexity). A missing, null, non-string or unknown code returns a clean ERROR 3 through check_advisory and is never counted as complexity. The FAIL detail names the category and its baseline. Keep the 49 (9 + 40) baseline and the 0/1/2/3 exit codes.",
+      "acceptance": [
+        "any category above baseline fails even when the total is unchanged: 10/39 and 8/41 at total 49 both FAIL",
+        "a total decrease with one category above baseline fails: 7/41 at total 48 FAIL",
+        "a decrease with every category at or below baseline passes: 8/39 at total 47 PASS with the update hint",
+        "I001 and I002 count as import-sorting; C901 and PLR0911/0912/0913/0915 count as complexity",
+        "a test reads the configured --select list from .factory.toml and asserts every code is in the category map",
+        "a missing, null, non-string or unknown code returns ERROR 3 from check_advisory, names the code, and does not traceback or return FAIL 1",
+        "the FAIL detail names the category and its baseline, not only the total",
+        "the tracked baseline stays 49 (9 import-sorting, 40 complexity), with no automatic update",
+        "factory/quality.py, docs/ci.md and factory/README.md each say per-category and contain none of total-only, total rises, total increases or advisory total is above",
+        "factory check is 9/9 with .[dev] installed and no waiver, and the full factory suite passes",
+        "no select-list, baseline or exit-code change"
+      ],
+      "oracle": [],
+      "source": "PR #26 review, https://github.com/edysanchez/edIAr-swu-decklab/pull/26; quality-ratchet follow-up",
+      "notes": "T2 because the gate failure semantics change; the council reviewed the intake on 2026-12-11. One WIP cycle; stop if the select list, baseline or exit codes must change. The invocation cleanup is factory-quality-invocation."
+    },
+    {
+      "id": "factory-quality-invocation",
+      "title": "Single-source the advisory command and fix its invocation",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Adopt {python} in .factory.toml so the advisory command uses the interpreter that runs the factory; only an argv element exactly equal to {python} is replaced, at execution time, and any other {...} token is a clean config error. Remove the no-op --check flag and update all in-repo callers; a stale --check invocation returns a migration error (3), not NOT RUN (2). Add a quality.py --findings <path> mode that runs the configured advisory command once, writes concise findings plus a summary header with the category counts, and keeps the ratchet as a separate gate; the workflow and sticky comment consume that file instead of duplicating the select list or the category map.",
+      "acceptance": [
+        ".factory.toml uses {python}; a literal command still runs unchanged",
+        "only the exact {python} token is replaced, at execution time; any other {...} token returns a clean config error, not a FileNotFoundError SKIP",
+        "quality.py runs without --check; CI, docs and tests are updated; a stale --check invocation prints a migration message and returns 3",
+        "quality.py --findings <path> writes concise findings plus a summary header with I001/I002, complexity and other counts; the workflow summary and PR comment consume it",
+        "the workflow does not duplicate the --select list and the sticky comment does not carry its own code sets",
+        "tests cover exact {python} replacement, other-token error, literal command, stale --check exit 3, findings rendering and summary counts; no test depends on the removed parity parser",
+        "factory check is 9/9 with .[dev] installed and no waiver, the full factory suite passes, and ruff/mypy are clean",
+        "no baseline or select-list change; the 0/1/2/3 mapping for supported invocations is unchanged (the stale --check migration is the only new 3)"
+      ],
+      "oracle": [],
+      "source": "PR #26 review, https://github.com/edysanchez/edIAr-swu-decklab/pull/26; architect and operator findings",
+      "notes": "Follow-up to factory-quality; no gate-semantics change. The summary header is the single source for the sticky comment; there is no JS-side classification. Publish-step if: always() hardening remains a separate workflow change."
     },
     {
       "id": "suspension-fail-closed",

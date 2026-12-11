@@ -5,8 +5,8 @@ this page.
 
 - Last updated: 2026-12-11.
 - Verified commit: `6a65eb5` (`main`).
-- Last validation: main CI on `6a65eb5`; local `factory check` **9/9** on
-  2026-12-11.
+- Last validation: main CI on `6a65eb5`; local `factory check` **9/9** with
+  `.[dev]` installed and no waiver on 2026-12-11.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
 - Stale after: 7 days without validation, or immediately when a listed PR
@@ -25,7 +25,8 @@ this page.
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
-| `factory-quality` | ready, next | Per-category ratchet semantics and parity test |
+| `factory-quality` | ready, next (T2) | Per-category ratchet semantics |
+| `factory-quality-invocation` | ready, later (T1) | `{python}`, `--check` and CI single-source |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Counts
@@ -45,9 +46,11 @@ this page.
 
 ## Next
 
-1. Start `factory-quality` (T1) with WIP=1.
-2. Then `skill-evals` (F2c) before `factory-evals`.
-3. Keep `legality-policy` as next in the product queue.
+1. Start `factory-quality` (T2) with WIP=1: per-category ratchet semantics.
+2. Then `factory-quality-invocation` (T1), then open the `skill-evals` intake
+   (F2c); `factory-evals` follows after that.
+3. `suspension-fail-closed` remains blocked on a T3 oracle case;
+   `legality-policy` is the next product item.
 
 ## Not in the status
 

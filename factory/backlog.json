@@ -206,26 +206,50 @@
     },
     {
       "id": "factory-quality",
-      "title": "Tighten the advisory ratchet semantics",
+      "title": "Compare the advisory ratchet per category",
       "status": "ready",
       "priority": "next",
+      "risk": "T2",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Change the advisory ratchet from total-only to per-category: any category above its baseline fails, regardless of the total, including when the total falls. Classify the configured codes explicitly (I001 and I002 import-sorting; C901, PLR0911, PLR0912, PLR0913 and PLR0915 complexity). A missing, null, non-string or unknown code returns a clean ERROR 3 through check_advisory and is never counted as complexity. The FAIL detail names the category and its baseline. Keep the 49 (9 + 40) baseline and the 0/1/2/3 exit codes.",
+      "acceptance": [
+        "any category above baseline fails even when the total is unchanged: 10/39 and 8/41 at total 49 both FAIL",
+        "a total decrease with one category above baseline fails: 7/41 at total 48 FAIL",
+        "a decrease with every category at or below baseline passes: 8/39 at total 47 PASS with the update hint",
+        "I001 and I002 count as import-sorting; C901 and PLR0911/0912/0913/0915 count as complexity",
+        "a missing, null, non-string or unknown code returns ERROR 3 from check_advisory, names the code, and does not traceback or return FAIL 1",
+        "the FAIL detail names the category and its baseline, not only the total",
+        "the tracked baseline stays 49 (9 import-sorting, 40 complexity), with no automatic update",
+        "factory/quality.py, docs/ci.md and factory/README.md say per-category; a grep for total-only returns nothing",
+        "factory check is 9/9 with .[dev] installed and no waiver, and the full factory suite passes",
+        "no select-list, baseline or exit-code change"
+      ],
+      "oracle": [],
+      "source": "PR #26 review, https://github.com/edysanchez/edIAr-swu-decklab/pull/26; quality-ratchet follow-up",
+      "notes": "T2 because the gate failure semantics change; the council reviewed the intake on 2026-12-11. One WIP cycle; stop if the select list, baseline or exit codes must change. The invocation cleanup is factory-quality-invocation."
+    },
+    {
+      "id": "factory-quality-invocation",
+      "title": "Single-source the advisory command and fix its invocation",
+      "status": "ready",
+      "priority": "later",
       "risk": "T1",
       "data_touch": false,
       "milestone": null,
-      "scope": "Compare import-sorting and complexity per category instead of only the total; reject uncategorised Ruff codes instead of counting them as complexity; resolve {python} to the running interpreter; remove the no-op --check flag; and add a parity test between the configured advisory command and the CI select list. Keep the 49/9/40 baseline and the 0/1/2/3 exit codes.",
+      "scope": "Adopt {python} in .factory.toml so the advisory command uses the interpreter that runs the factory; only an argv element exactly equal to {python} is replaced, at execution time, and any other {...} token is a clean config error. Remove the no-op --check flag and update all in-repo callers; a stale --check invocation returns a migration error (3), not NOT RUN (2). Use the configured advisory command as the single source for the CI findings file instead of duplicating the Ruff select list, and classify the sticky comment by explicit code sets (I001/I002, C90/PLR, other).",
       "acceptance": [
-        "evaluate fails when import-sorting or complexity rises, even if the total is unchanged (swap fixture)",
-        "uncategorised codes such as invalid-syntax return ERROR and name the code; they are never complexity",
-        "{python} resolves to sys.executable; a literal command still runs unchanged",
-        "a test asserts the CI advisory --select list matches .factory.toml",
-        "quality.py runs without --check; CI and docs use the new invocation",
-        "the baseline stays 49 (9 import-sorting, 40 complexity), with no automatic update",
-        "factory check is 9/9 in the item worktree and the full factory suite passes",
-        "docs say per-category, not total-only"
+        ".factory.toml uses {python}; a literal command still runs unchanged",
+        "only the exact {python} token is replaced, at execution time; any other {...} token returns a clean config error, not a FileNotFoundError SKIP",
+        "quality.py runs without --check; CI, docs and tests are updated; a stale --check invocation prints a migration message and returns 3",
+        "the CI findings file is produced by the configured advisory command; the workflow does not duplicate the --select list",
+        "the sticky comment classifies I001/I002 as import-sorting, C90/PLR as complexity and other codes as other; no lines - imports fallback",
+        "factory check is 9/9 with .[dev] installed and no waiver, the full factory suite passes, and ruff/mypy are clean",
+        "no baseline, select-list or exit-code change"
       ],
       "oracle": [],
-      "source": "PR #26 review, 2026-12-11; quality-ratchet follow-up",
-      "notes": "Semantic change: per-category is stricter than the merged total-only gate. Do not change the select list or the baseline numbers. Publish-step hardening is a separate workflow item."
+      "source": "PR #26 review, https://github.com/edysanchez/edIAr-swu-decklab/pull/26; architect and operator findings",
+      "notes": "Follow-up to factory-quality; no gate-semantics change. Publish-step if: always() hardening remains a separate workflow change."
     },
     {
       "id": "suspension-fail-closed",

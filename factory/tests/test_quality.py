@@ -120,6 +120,40 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
         self.assertIn("update the baseline", result["detail"])
 
+    def test_import_increase_fails_even_when_total_equal(self) -> None:
+        result = quality.evaluate(
+            quality.summarize(findings(10, 39)),
+            quality.Baseline(total=49, import_sorting=9, complexity=40),
+        )
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("import-sorting", result["detail"])
+        self.assertIn("9", result["detail"])
+
+    def test_complexity_increase_fails_even_when_total_equal(self) -> None:
+        result = quality.evaluate(
+            quality.summarize(findings(8, 41)),
+            quality.Baseline(total=49, import_sorting=9, complexity=40),
+        )
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("complexity", result["detail"])
+        self.assertIn("40", result["detail"])
+
+    def test_total_down_complexity_up_fails(self) -> None:
+        result = quality.evaluate(
+            quality.summarize(findings(7, 41)),
+            quality.Baseline(total=49, import_sorting=9, complexity=40),
+        )
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("complexity", result["detail"])
+
+    def test_total_down_every_category_below_passes(self) -> None:
+        result = quality.evaluate(
+            quality.summarize(findings(8, 39)),
+            quality.Baseline(total=49, import_sorting=9, complexity=40),
+        )
+        self.assertEqual(result["status"], "PASS")
+        self.assertIn("update the baseline", result["detail"])
+
 
 class CheckTests(unittest.TestCase):
     def _config(self, root: Path) -> factory_config.FactoryConfig:
@@ -213,6 +247,49 @@ class CheckTests(unittest.TestCase):
             config = self._config(root)
             proc = subprocess.CompletedProcess(
                 args=["ruff"], returncode=1, stdout="not json", stderr=""
+            )
+            with mock.patch.object(quality, "run", return_value=proc):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "ERROR")
+
+    def test_unknown_code_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps([{"code": "invalid-syntax"}]),
+                stderr="",
+            )
+            with mock.patch.object(quality, "run", return_value=proc):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "ERROR")
+        self.assertIn("invalid-syntax", result["detail"])
+
+    def test_missing_code_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps([{}]),
+                stderr="",
+            )
+            with mock.patch.object(quality, "run", return_value=proc):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "ERROR")
+
+    def test_non_string_code_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps([{"code": 123}]),
+                stderr="",
             )
             with mock.patch.object(quality, "run", return_value=proc):
                 result = quality.check_advisory(root, config)

@@ -1,6 +1,7 @@
 """Advisory-count ratchet shared by factory check and CI.
 
-The gate is total-only; import-sorting and complexity counts are informational.
+The gate is per-category: any category above its baseline fails, even when the
+total falls. Uncategorised codes are ERROR, never complexity.
 ``--findings <path>`` renders the CI findings file; ``--summary-line <path>``
 renders the one-line CI summary; the ratchet stays a separate gate.
 ``{python}`` in the configured command resolves to the running interpreter.
@@ -75,6 +76,24 @@ def classify(code: object) -> str:
     return "other"
 
 
+KNOWN_CODES = IMPORT_CODES | COMPLEXITY_CODES
+
+
+def unknown_codes(findings: list[dict[str, Any]]) -> list[str]:
+    codes: set[str] = set()
+    for finding in findings:
+        code = finding.get("code")
+        if isinstance(code, str) and code in KNOWN_CODES:
+            continue
+        if code is None:
+            codes.add("<missing>")
+        elif isinstance(code, str):
+            codes.add(code)
+        else:
+            codes.add(repr(code))
+    return sorted(codes)
+
+
 def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
     summary = {
         "total": len(findings),
@@ -96,10 +115,20 @@ def evaluate(summary: dict[str, int], baseline: Baseline) -> dict[str, str]:
         f"{summary['complexity']} complexity{other_text}); "
         f"baseline {baseline.total}"
     )
-    if summary["total"] > baseline.total:
+    failures = []
+    if summary["import_sorting"] > baseline.import_sorting:
+        failures.append(
+            f"import-sorting {summary['import_sorting']} > "
+            f"{baseline.import_sorting}"
+        )
+    if summary["complexity"] > baseline.complexity:
+        failures.append(
+            f"complexity {summary['complexity']} > {baseline.complexity}"
+        )
+    if failures:
         return {
             "status": "FAIL",
-            "detail": f"advisory increased: {detail}",
+            "detail": f"advisory increased: {', '.join(failures)}; {detail}",
         }
     if summary["total"] < baseline.total:
         return {
@@ -265,6 +294,13 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
     if error is not None:
         return error
     assert findings is not None
+    unknown = unknown_codes(findings)
+    if unknown:
+        return _result(
+            "ERROR",
+            f"uncategorised advisory codes: {', '.join(unknown)}",
+            output,
+        )
     verdict = evaluate(summarize(findings), baseline)
     return _result(verdict["status"], verdict["detail"], output)
 

@@ -195,7 +195,7 @@ allows:
 | `mypy-scripts` | `python3 -m mypy` on `product.scripts` from `.factory.toml` if available |
 | `mypy-factory` | `python3 -m mypy factory/*.py` when present |
 | `links` | local Markdown links resolve (offline approximation of lychee) |
-| `quality-advisory` | configured Ruff advisory baseline; fails when the total increases |
+| `quality-advisory` | configured Ruff advisory baseline; fails when either category increases |
 
 The check inputs live in `.factory.toml`:
 
@@ -217,10 +217,11 @@ baseline = "factory/quality-baseline.json"
 token is a config error. `quality.py --findings <path>` writes the CI findings
 file from the same configured command, so the Ruff select list lives only in
 this file. `quality.py --summary-line <path>` renders the one-line summary used
-by the workflow's run summary. The ratchet runs separately and fails when the
-advisory total is above the tracked baseline. A decrease is a pass; update the
-baseline manually after a reviewed cleanup. Missing `[quality]` leaves the
-check `SKIP`.
+by the workflow's run summary. The ratchet runs separately and fails when either
+category is above the tracked baseline, even if the total falls. A decrease in
+every category is a pass; update the baseline manually after a reviewed
+cleanup. Uncategorised codes are ERROR. Missing `[quality]` leaves the check
+`SKIP`.
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths

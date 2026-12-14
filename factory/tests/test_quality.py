@@ -473,7 +473,7 @@ class SummaryLineTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("cannot read findings", err.getvalue())
 
-    def test_malformed_header_is_error(self) -> None:
+    def test_missing_header_is_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "findings.txt"
             path.write_text("not a header\n", encoding="utf-8")
@@ -482,6 +482,32 @@ class SummaryLineTests(unittest.TestCase):
                 code = quality.main(["--summary-line", str(path)])
         self.assertEqual(code, 3)
         self.assertIn("missing", err.getvalue())
+
+    def test_invalid_json_header_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            path.write_text(
+                "# ruff-advisory-summary: not-json\n", encoding="utf-8"
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("invalid summary", err.getvalue())
+
+    def test_invalid_count_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            path.write_text(
+                '# ruff-advisory-summary: {"total": 1, '
+                '"import_sorting": 0, "complexity": -1}\n',
+                encoding="utf-8",
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("non-negative", err.getvalue())
 
 
 class MainTests(unittest.TestCase):

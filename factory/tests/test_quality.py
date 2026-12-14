@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,45 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["total"], 5)
         self.assertEqual(summary["import_sorting"], 2)
         self.assertEqual(summary["complexity"], 3)
+        self.assertEqual(summary["other"], 0)
+
+    def test_counts_i002_and_other(self) -> None:
+        summary = quality.summarize(
+            [
+                {"code": "I001"},
+                {"code": "I002"},
+                {"code": "C901"},
+                {"code": "invalid-syntax"},
+            ]
+        )
+        self.assertEqual(summary["total"], 4)
+        self.assertEqual(summary["import_sorting"], 2)
+        self.assertEqual(summary["complexity"], 1)
+        self.assertEqual(summary["other"], 1)
+
+    def test_missing_code_is_other(self) -> None:
+        summary = quality.summarize([{"code": None}, {}])
+        self.assertEqual(summary["other"], 2)
+
+
+class CommandTests(unittest.TestCase):
+    def test_literal_command_is_unchanged(self) -> None:
+        command = ("python3", "-m", "ruff")
+        self.assertEqual(quality.resolve_command(command), command)
+
+    def test_python_placeholder_resolves_to_sys_executable(self) -> None:
+        resolved = quality.resolve_command(("{python}", "-m", "ruff"))
+        self.assertEqual(resolved, (sys.executable, "-m", "ruff"))
+
+    def test_unknown_placeholder_is_an_error(self) -> None:
+        with self.assertRaises(quality.QualityError):
+            quality.resolve_command(("{python}", "{other}"))
+
+    def test_malformed_placeholder_is_an_error(self) -> None:
+        for token in ("{{python}}", "{a{b}}", "{python}}"):
+            with self.subTest(token=token):
+                with self.assertRaises(quality.QualityError):
+                    quality.resolve_command((token, "-m", "ruff"))
 
 
 class EvaluateTests(unittest.TestCase):
@@ -178,6 +218,297 @@ class CheckTests(unittest.TestCase):
                 result = quality.check_advisory(root, config)
         self.assertEqual(result["status"], "ERROR")
 
+    def test_unknown_placeholder_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            config = factory_config.FactoryConfig(
+                product=config.product,
+                quality=factory_config.QualityConfig(
+                    advisory_command=("{python}", "{other}"),
+                    baseline=config.quality.baseline,
+                ),
+            )
+            with mock.patch.object(quality, "run") as run:
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "ERROR")
+        self.assertIn("{other}", result["detail"])
+        run.assert_not_called()
+
+
+class FindingsTests(unittest.TestCase):
+    def test_render_findings_has_summary_and_lines(self) -> None:
+        problems = [
+            {
+                "filename": "/repo/a.py",
+                "location": {"row": 1, "column": 2},
+                "code": "I001",
+                "message": "unsorted",
+            },
+            {
+                "filename": "/repo/b.py",
+                "location": {"row": 3, "column": 4},
+                "code": "C901",
+                "message": "complex",
+            },
+        ]
+        summary = quality.summarize(problems)
+        rendered = quality.render_findings(
+            problems, summary, cwd=Path("/repo")
+        )
+        header = rendered.splitlines()[0]
+        self.assertEqual(
+            json.loads(header.split(": ", 1)[1]),
+            {
+                "total": 2,
+                "import_sorting": 1,
+                "complexity": 1,
+                "other": 0,
+            },
+        )
+        self.assertIn("a.py:1:2: I001 unsorted", rendered)
+        self.assertIn("b.py:3:4: C901 complex", rendered)
+
+    def test_main_writes_findings_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            out = root / "findings.txt"
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps(findings(2, 1)),
+                stderr="",
+            )
+            with (
+                mock.patch.object(quality, "run", return_value=proc),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = quality.main(
+                    ["--findings", str(out), "--worktree", str(root)]
+                )
+            self.assertEqual(code, 0)
+            self.assertTrue(out.is_file())
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("# ruff-advisory-summary:", text)
+            self.assertIn("I001", text)
+            self.assertIn("C901", text)
+
+    def test_main_findings_bad_json_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            out = root / "findings.txt"
+            proc = subprocess.CompletedProcess(
+                args=["ruff"], returncode=1, stdout="not json", stderr=""
+            )
+            with (
+                mock.patch.object(quality, "run", return_value=proc),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = quality.main(
+                    ["--findings", str(out), "--worktree", str(root)]
+                )
+            self.assertEqual(code, 3)
+            self.assertFalse(out.exists())
+
+    def test_relative_findings_path_uses_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root = parent / "worktree"
+            root.mkdir()
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps(findings(1, 1)),
+                stderr="",
+            )
+            old_cwd = Path.cwd()
+            try:
+                os.chdir(parent)
+                with (
+                    mock.patch.object(quality, "run", return_value=proc),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    code = quality.main(
+                        ["--findings", "out.txt", "--worktree", str(root)]
+                    )
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(code, 0)
+            self.assertTrue((root / "out.txt").is_file())
+            self.assertFalse((parent / "out.txt").exists())
+
+    def test_main_findings_unwritable_path_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            out = root / "missing" / "findings.txt"
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps(findings(1, 1)),
+                stderr="",
+            )
+            with (
+                mock.patch.object(quality, "run", return_value=proc),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = quality.main(
+                    ["--findings", str(out), "--worktree", str(root)]
+                )
+            self.assertEqual(code, 3)
+            self.assertFalse(out.exists())
+
+    def test_main_findings_skip_returns_two(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["missing-tool"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            out = root / "findings.txt"
+            with (
+                mock.patch.object(
+                    quality,
+                    "run",
+                    side_effect=FileNotFoundError("missing"),
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = quality.main(
+                    ["--findings", str(out), "--worktree", str(root)]
+                )
+            self.assertEqual(code, 2)
+            self.assertFalse(out.exists())
+
+
+class SummaryLineTests(unittest.TestCase):
+    def _write(self, path: Path, summary: str) -> None:
+        path.write_text(
+            f"# ruff-advisory-summary: {summary}\n\n"
+            "a.py:1:2: I001 unsorted\n",
+            encoding="utf-8",
+        )
+
+    def test_renders_exact_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            self._write(
+                path,
+                '{"total": 49, "import_sorting": 9, '
+                '"complexity": 40, "other": 0}',
+            )
+            out = io.StringIO()
+            with (
+                contextlib.redirect_stdout(out),
+                mock.patch.object(quality, "run") as run,
+            ):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.getvalue().strip(),
+            "**9** import-sorting · **40** complexity · **0** other",
+        )
+        run.assert_not_called()
+
+    def test_missing_other_defaults_to_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            self._write(
+                path,
+                '{"total": 49, "import_sorting": 9, "complexity": 40}',
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.getvalue().strip().endswith("**0** other"))
+
+    def test_missing_file_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "missing.txt"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("cannot read findings", err.getvalue())
+
+    def test_missing_header_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            path.write_text("not a header\n", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("missing", err.getvalue())
+
+    def test_invalid_json_header_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            path.write_text(
+                "# ruff-advisory-summary: not-json\n", encoding="utf-8"
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("invalid summary", err.getvalue())
+
+    def test_invalid_count_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            path.write_text(
+                '# ruff-advisory-summary: {"total": 1, '
+                '"import_sorting": 0, "complexity": -1}\n',
+                encoding="utf-8",
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("non-negative", err.getvalue())
+
 
 class MainTests(unittest.TestCase):
     def test_exit_codes(self) -> None:
@@ -201,13 +532,20 @@ class MainTests(unittest.TestCase):
             ):
                 self.assertEqual(
                     quality.main(
-                        ["--check", "--worktree", str(FACTORY_DIR.parent)]
+                        ["--worktree", str(FACTORY_DIR.parent)]
                     ),
                     code,
                 )
 
-    def test_tracked_baseline_file(self) -> None:
+    def test_check_flag_is_a_migration_error(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = quality.main(["--check"])
+        self.assertEqual(code, 3)
+        self.assertIn("--check", err.getvalue())
+
+    def test_tracked_quality_config_and_baseline(self) -> None:
         config = factory_config.load_config(FACTORY_DIR.parent)
+        self.assertEqual(config.quality.advisory_command[0], "{python}")
         baseline = quality.load_baseline(
             FACTORY_DIR.parent / config.quality.baseline
         )

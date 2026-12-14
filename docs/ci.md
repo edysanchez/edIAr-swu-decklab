@@ -43,8 +43,12 @@ python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
 python3 -m mypy factory/*.py
-python3 factory/quality.py --check
+python3 factory/quality.py
 ```
+
+`python3 factory/quality.py --findings ruff-advisory.txt` writes the CI
+findings file from the same configured command; the ratchet above remains the
+gate.
 
 `python3 -m mypy` checks `skills/swu-review/domain/` and
 `skills/swu-review/infrastructure/`; the next two commands check the scripts
@@ -68,18 +72,20 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 
 ## Baselines
 
-Current snapshot — 2026-12-10:
+Current snapshot — 2026-12-14:
 
 - **Tests:** 107 product tests; 13 Poggle skips without `data/`.
-- **Factory tests:** 197 tooling tests; they need no card data.
+- **Factory tests:** 217 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
 - **Ruff advisory:** 49 findings: 9 import-sorting and 40 complexity
-  (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
-  published in the workflow step summary and in a sticky PR comment. The
-  `factory/quality.py --check` ratchet fails if the total rises above
-  `factory/quality-baseline.json`.
+  (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The run summary shows
+  the counts; the full list is in the step log and in a sticky PR comment. Both
+  come from `quality.py --findings`, and the summary line comes from
+  `quality.py --summary-line`, so the Ruff select list lives only in
+  `.factory.toml`. The `factory/quality.py` ratchet fails if the total rises
+  above `factory/quality-baseline.json`.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.

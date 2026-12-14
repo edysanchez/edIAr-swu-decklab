@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -96,6 +97,12 @@ class CommandTests(unittest.TestCase):
     def test_unknown_placeholder_is_an_error(self) -> None:
         with self.assertRaises(quality.QualityError):
             quality.resolve_command(("{python}", "{other}"))
+
+    def test_malformed_placeholder_is_an_error(self) -> None:
+        for token in ("{{python}}", "{a{b}}", "{python}}"):
+            with self.subTest(token=token):
+                with self.assertRaises(quality.QualityError):
+                    quality.resolve_command((token, "-m", "ruff"))
 
 
 class EvaluateTests(unittest.TestCase):
@@ -233,22 +240,32 @@ class FindingsTests(unittest.TestCase):
     def test_render_findings_has_summary_and_lines(self) -> None:
         problems = [
             {
-                "filename": "a.py",
+                "filename": "/repo/a.py",
                 "location": {"row": 1, "column": 2},
                 "code": "I001",
                 "message": "unsorted",
             },
             {
-                "filename": "b.py",
+                "filename": "/repo/b.py",
                 "location": {"row": 3, "column": 4},
                 "code": "C901",
                 "message": "complex",
             },
         ]
+        summary = quality.summarize(problems)
         rendered = quality.render_findings(
-            problems, quality.summarize(problems)
+            problems, summary, cwd=Path("/repo")
         )
-        self.assertIn("# ruff-advisory-summary:", rendered)
+        header = rendered.splitlines()[0]
+        self.assertEqual(
+            json.loads(header.split(": ", 1)[1]),
+            {
+                "total": 2,
+                "import_sorting": 1,
+                "complexity": 1,
+                "other": 0,
+            },
+        )
         self.assertIn("a.py:1:2: I001 unsorted", rendered)
         self.assertIn("b.py:3:4: C901 complex", rendered)
 
@@ -309,6 +326,99 @@ class FindingsTests(unittest.TestCase):
                     ["--findings", str(out), "--worktree", str(root)]
                 )
             self.assertEqual(code, 3)
+            self.assertFalse(out.exists())
+
+    def test_relative_findings_path_uses_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root = parent / "worktree"
+            root.mkdir()
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps(findings(1, 1)),
+                stderr="",
+            )
+            old_cwd = Path.cwd()
+            try:
+                os.chdir(parent)
+                with (
+                    mock.patch.object(quality, "run", return_value=proc),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    code = quality.main(
+                        ["--findings", "out.txt", "--worktree", str(root)]
+                    )
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(code, 0)
+            self.assertTrue((root / "out.txt").is_file())
+            self.assertFalse((parent / "out.txt").exists())
+
+    def test_main_findings_unwritable_path_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            out = root / "missing" / "findings.txt"
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps(findings(1, 1)),
+                stderr="",
+            )
+            with (
+                mock.patch.object(quality, "run", return_value=proc),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = quality.main(
+                    ["--findings", str(out), "--worktree", str(root)]
+                )
+            self.assertEqual(code, 3)
+            self.assertFalse(out.exists())
+
+    def test_main_findings_skip_returns_two(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".factory.toml").write_text(
+                '[product]\n[quality]\n'
+                'advisory_command = ["missing-tool"]\n'
+                'baseline = "baseline.json"\n',
+                encoding="utf-8",
+            )
+            (root / "baseline.json").write_text(
+                json.dumps(baseline()), encoding="utf-8"
+            )
+            out = root / "findings.txt"
+            with (
+                mock.patch.object(
+                    quality,
+                    "run",
+                    side_effect=FileNotFoundError("missing"),
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = quality.main(
+                    ["--findings", str(out), "--worktree", str(root)]
+                )
+            self.assertEqual(code, 2)
             self.assertFalse(out.exists())
 
 

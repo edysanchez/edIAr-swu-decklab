@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -112,7 +112,7 @@ def resolve_command(command: tuple[str, ...]) -> tuple[str, ...]:
     for part in command:
         if part == PYTHON_TOKEN:
             resolved.append(sys.executable)
-        elif re.fullmatch(r"\{[^{}]*\}", part):
+        elif part.startswith("{") and part.endswith("}"):
             raise QualityError(f"unknown command placeholder: {part}")
         else:
             resolved.append(part)
@@ -120,16 +120,28 @@ def resolve_command(command: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def render_findings(
-    findings: list[dict[str, Any]], summary: dict[str, int]
+    findings: list[dict[str, Any]],
+    summary: dict[str, int],
+    cwd: Path | None = None,
 ) -> str:
     header = "# ruff-advisory-summary: " + json.dumps(summary, sort_keys=True)
     lines = [header, ""]
     for finding in findings:
+        filename = finding.get("filename", "?")
+        if (
+            cwd is not None
+            and isinstance(filename, str)
+            and os.path.isabs(filename)
+        ):
+            try:
+                filename = os.path.relpath(filename, cwd)
+            except ValueError:
+                pass
         location = finding.get("location")
         if not isinstance(location, dict):
             location = {}
         lines.append(
-            f"{finding.get('filename', '?')}:"
+            f"{filename}:"
             f"{location.get('row', 0)}:{location.get('column', 0)}: "
             f"{finding.get('code') or '?'} {finding.get('message', '')}"
         )
@@ -227,7 +239,7 @@ def _run_findings(cwd: Path, config: FactoryConfig, path: Path) -> int:
     assert findings is not None
     try:
         path.write_text(
-            render_findings(findings, summarize(findings)),
+            render_findings(findings, summarize(findings), cwd),
             encoding="utf-8",
         )
     except OSError as exc:
@@ -262,9 +274,10 @@ def main(argv: list[str] | None = None) -> int:
         print(exc)
         return EXIT_ERROR
     if args.findings:
-        return _run_findings(
-            cwd, config, Path(args.findings).expanduser()
-        )
+        out = Path(args.findings).expanduser()
+        if not out.is_absolute():
+            out = cwd / out
+        return _run_findings(cwd, config, out)
     try:
         result = check_advisory(cwd, config)
     except ValueError as exc:

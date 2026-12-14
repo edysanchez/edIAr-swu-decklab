@@ -57,9 +57,11 @@ jobs:
             const fs = require('fs');
             const marker = '<!-- ruff-advisory -->';
             const file = 'ruff-advisory.txt';
-            const text = fs.existsSync(file)
-              ? fs.readFileSync(file, 'utf8').trim()
-              : '';
+            if (!fs.existsSync(file)) {
+              console.log('No findings file; leaving the comment unchanged.');
+              return;
+            }
+            const text = fs.readFileSync(file, 'utf8').trim();
             const prefix = '# ruff-advisory-summary: ';
             const summaryLine = text
               .split('\n')
@@ -84,7 +86,9 @@ jobs:
               : 'Advisory summary unavailable; see the job log.';
             const detail = findings
               ? `<details><summary>Show ${findings.split('\n').length} findings</summary>\n\n\`\`\`text\n${findings}\n\`\`\`\n\n</details>`
-              : 'No findings.';
+              : summary
+                ? 'No findings.'
+                : '';
             const body = [
               marker,
               '### Ruff advisory findings',

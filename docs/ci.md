@@ -75,7 +75,7 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 Current snapshot — 2026-12-14:
 
 - **Tests:** 107 product tests; 13 Poggle skips without `data/`.
-- **Factory tests:** 224 tooling tests; they need no card data.
+- **Factory tests:** 237 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
@@ -83,15 +83,17 @@ Current snapshot — 2026-12-14:
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The run summary shows
   the counts; the full list is in the step log and in a sticky PR comment. Both
   come from `quality.py --findings`, and the summary line comes from
-  `quality.py --summary-line`, so the Ruff select list lives only in
-  `.factory.toml`. The `factory/quality.py` ratchet fails if either category
-  rises above `factory/quality-baseline.json`; uncategorised codes are ERROR.
+  `quality.py --summary-line`. The Ruff select list lives in `.factory.toml`;
+  the category map lives in `factory/quality.py`, so register a new code in the
+  map before adding it to `--select`. The ratchet is per-category: it fails if
+  either category is above `factory/quality-baseline.json`; uncategorised codes
+  are ERROR.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.
 
-The advisory ratchet is the only threshold: it fails when either category
-increases and allows decreases. Do not turn the other numbers into targets;
+The advisory ratchet is per-category: it fails when either category is above
+its baseline and allows decreases. Do not turn the other numbers into targets;
 coverage is a visibility tool, not a target.
 
 ## Required checks

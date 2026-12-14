@@ -1,7 +1,8 @@
 """Advisory-count ratchet shared by factory check and CI.
 
-The gate is per-category: any category above its baseline fails, even when the
-total falls. Uncategorised codes are ERROR, never complexity.
+The ratchet is per-category: any category above its baseline fails, even when
+the total falls. The ratchet treats uncategorised codes as ERROR, never
+complexity; ``--findings`` renders them as ``other``.
 ``--findings <path>`` renders the CI findings file; ``--summary-line <path>``
 renders the one-line CI summary; the ratchet stays a separate gate.
 ``{python}`` in the configured command resolves to the running interpreter.
@@ -26,6 +27,8 @@ IMPORT_CODES = frozenset({"I001", "I002"})
 COMPLEXITY_CODES = frozenset(
     {"C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"}
 )
+KNOWN_CODES = IMPORT_CODES | COMPLEXITY_CODES
+MISSING_CODE = "<missing>"
 PYTHON_TOKEN = "{python}"
 SUMMARY_PREFIX = "# ruff-advisory-summary: "
 EXIT_CODES = {
@@ -76,22 +79,31 @@ def classify(code: object) -> str:
     return "other"
 
 
-KNOWN_CODES = IMPORT_CODES | COMPLEXITY_CODES
+def _code_label(code: object) -> str:
+    if code is None or code == "":
+        return MISSING_CODE
+    if isinstance(code, str):
+        return code
+    return repr(code)
 
 
 def unknown_codes(findings: list[dict[str, Any]]) -> list[str]:
-    codes: set[str] = set()
+    labels: dict[str, str] = {}
     for finding in findings:
         code = finding.get("code")
-        if isinstance(code, str) and code in KNOWN_CODES:
+        if classify(code) != "other":
             continue
-        if code is None:
-            codes.add("<missing>")
-        elif isinstance(code, str):
-            codes.add(code)
+        label = _code_label(code)
+        location = finding.get("location")
+        if not isinstance(location, dict):
+            location = {}
+        filename = finding.get("filename")
+        row = location.get("row")
+        if isinstance(filename, str) and isinstance(row, int):
+            labels.setdefault(label, f"{label} at {filename}:{row}")
         else:
-            codes.add(repr(code))
-    return sorted(codes)
+            labels.setdefault(label, label)
+    return sorted(labels.values())
 
 
 def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
@@ -108,11 +120,18 @@ def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
 
 def evaluate(summary: dict[str, int], baseline: Baseline) -> dict[str, str]:
     other = summary.get("other", 0)
-    other_text = f", {other} other" if other else ""
+    if other:
+        return {
+            "status": "ERROR",
+            "detail": (
+                f"{other} uncategorised findings; "
+                "the ratchet needs a classification"
+            ),
+        }
     detail = (
         f"{summary['total']} total "
         f"({summary['import_sorting']} import-sorting, "
-        f"{summary['complexity']} complexity{other_text}); "
+        f"{summary['complexity']} complexity); "
         f"baseline {baseline.total}"
     )
     failures = []
@@ -128,7 +147,12 @@ def evaluate(summary: dict[str, int], baseline: Baseline) -> dict[str, str]:
     if failures:
         return {
             "status": "FAIL",
-            "detail": f"advisory increased: {', '.join(failures)}; {detail}",
+            "detail": f"category above baseline: {', '.join(failures)}; {detail}",
+        }
+    if summary["total"] > baseline.total:
+        return {
+            "status": "FAIL",
+            "detail": f"advisory total {summary['total']} > {baseline.total}",
         }
     if summary["total"] < baseline.total:
         return {
@@ -212,7 +236,8 @@ def render_findings(
         lines.append(
             f"{filename}:"
             f"{location.get('row', 0)}:{location.get('column', 0)}: "
-            f"{finding.get('code') or '?'} {finding.get('message', '')}"
+            f"{_code_label(finding.get('code'))} "
+            f"{finding.get('message', '')}"
         )
     return "\n".join(lines).rstrip() + "\n"
 

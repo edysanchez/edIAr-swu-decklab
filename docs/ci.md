@@ -43,8 +43,12 @@ python3 -m ruff check .
 python3 -m mypy
 python3 -m mypy skills/swu-review/scripts
 python3 -m mypy factory/*.py
-python3 factory/quality.py --check
+python3 factory/quality.py
 ```
+
+`python3 factory/quality.py --findings ruff-advisory.txt` writes the CI
+findings file from the same configured command; the ratchet above remains the
+gate.
 
 `python3 -m mypy` checks `skills/swu-review/domain/` and
 `skills/swu-review/infrastructure/`; the next two commands check the scripts
@@ -77,9 +81,10 @@ Current snapshot — 2026-12-10:
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
 - **Ruff advisory:** 49 findings: 9 import-sorting and 40 complexity
   (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
-  published in the workflow step summary and in a sticky PR comment. The
-  `factory/quality.py --check` ratchet fails if the total rises above
-  `factory/quality-baseline.json`.
+  published in the workflow step summary and in a sticky PR comment. Both come
+  from `quality.py --findings`, so the Ruff select list lives only in
+  `.factory.toml`. The `factory/quality.py` ratchet fails if the total rises
+  above `factory/quality-baseline.json`.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.

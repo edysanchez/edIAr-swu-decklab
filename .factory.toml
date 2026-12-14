@@ -8,8 +8,9 @@ tests = "skills/swu-review/tests"
 scripts = "skills/swu-review/scripts"
 
 [quality]
+# {python} resolves to the interpreter running the factory.
 advisory_command = [
-  "python3", "-m", "ruff", "check", ".",
+  "{python}", "-m", "ruff", "check", ".",
   "--select", "I,C90,PLR0911,PLR0912,PLR0913,PLR0915",
   "--output-format=json",
 ]

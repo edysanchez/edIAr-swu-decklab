@@ -206,16 +206,19 @@ scripts = "skills/swu-review/scripts"
 
 [quality]
 advisory_command = [
-  "python3", "-m", "ruff", "check", ".",
+  "{python}", "-m", "ruff", "check", ".",
   "--select", "I,C90,PLR0911,PLR0912,PLR0913,PLR0915",
   "--output-format=json",
 ]
 baseline = "factory/quality-baseline.json"
 ```
 
-The quality ratchet fails when the advisory total is above the tracked
-baseline. A decrease is a pass; update the baseline manually after a reviewed
-cleanup. Missing `[quality]` leaves the check `SKIP`.
+`{python}` resolves to the interpreter running the factory; any other `{...}`
+token is a config error. `quality.py --findings <path>` writes the CI findings
+file from the same configured command, so the Ruff select list lives only in
+this file. The ratchet runs separately and fails when the advisory total is
+above the tracked baseline. A decrease is a pass; update the baseline manually
+after a reviewed cleanup. Missing `[quality]` leaves the check `SKIP`.
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths

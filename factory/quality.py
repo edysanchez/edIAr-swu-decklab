@@ -1,13 +1,17 @@
 """Advisory-count ratchet shared by factory check and CI.
 
 The gate is total-only; import-sorting and complexity counts are informational.
+``--findings <path>`` renders the CI findings file; the ratchet stays a separate
+gate. ``{python}`` in the configured command resolves to the running interpreter.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,9 +20,21 @@ from common import EXIT_ERROR, EXIT_FAIL, EXIT_NOT_RUN, EXIT_PASS
 from config import FactoryConfig, load_config
 from gitutil import run
 
+IMPORT_CODES = frozenset({"I001", "I002"})
+COMPLEXITY_CODES = frozenset(
+    {"C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"}
+)
+PYTHON_TOKEN = "{python}"
+EXIT_CODES = {
+    "PASS": EXIT_PASS,
+    "FAIL": EXIT_FAIL,
+    "SKIP": EXIT_NOT_RUN,
+    "ERROR": EXIT_ERROR,
+}
+
 
 class QualityError(ValueError):
-    """Invalid quality baseline."""
+    """Invalid quality baseline or advisory command."""
 
 
 @dataclass(frozen=True)
@@ -48,20 +64,35 @@ def load_baseline(path: Path) -> Baseline:
     return Baseline(**values)
 
 
+def classify(code: object) -> str:
+    if isinstance(code, str):
+        if code in IMPORT_CODES:
+            return "import_sorting"
+        if code in COMPLEXITY_CODES:
+            return "complexity"
+    return "other"
+
+
 def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
-    imports = sum(1 for finding in findings if finding.get("code") == "I001")
-    return {
+    summary = {
         "total": len(findings),
-        "import_sorting": imports,
-        "complexity": len(findings) - imports,
+        "import_sorting": 0,
+        "complexity": 0,
+        "other": 0,
     }
+    for finding in findings:
+        summary[classify(finding.get("code"))] += 1
+    return summary
 
 
 def evaluate(summary: dict[str, int], baseline: Baseline) -> dict[str, str]:
+    other = summary.get("other", 0)
+    other_text = f", {other} other" if other else ""
     detail = (
         f"{summary['total']} total "
         f"({summary['import_sorting']} import-sorting, "
-        f"{summary['complexity']} complexity); baseline {baseline.total}"
+        f"{summary['complexity']} complexity{other_text}); "
+        f"baseline {baseline.total}"
     )
     if summary["total"] > baseline.total:
         return {
@@ -74,6 +105,35 @@ def evaluate(summary: dict[str, int], baseline: Baseline) -> dict[str, str]:
             "detail": f"advisory decreased: {detail}; update the baseline",
         }
     return {"status": "PASS", "detail": f"advisory unchanged: {detail}"}
+
+
+def resolve_command(command: tuple[str, ...]) -> tuple[str, ...]:
+    resolved: list[str] = []
+    for part in command:
+        if part == PYTHON_TOKEN:
+            resolved.append(sys.executable)
+        elif re.fullmatch(r"\{[^{}]*\}", part):
+            raise QualityError(f"unknown command placeholder: {part}")
+        else:
+            resolved.append(part)
+    return tuple(resolved)
+
+
+def render_findings(
+    findings: list[dict[str, Any]], summary: dict[str, int]
+) -> str:
+    header = "# ruff-advisory-summary: " + json.dumps(summary, sort_keys=True)
+    lines = [header, ""]
+    for finding in findings:
+        location = finding.get("location")
+        if not isinstance(location, dict):
+            location = {}
+        lines.append(
+            f"{finding.get('filename', '?')}:"
+            f"{location.get('row', 0)}:{location.get('column', 0)}: "
+            f"{finding.get('code') or '?'} {finding.get('message', '')}"
+        )
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _result(status: str, detail: str, output: str = "") -> dict[str, Any]:
@@ -100,17 +160,19 @@ def _run_advisory(
         return None, _result("ERROR", f"cannot run advisory command: {exc}")
 
 
-def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
+def collect_findings(
+    cwd: Path, config: FactoryConfig
+) -> tuple[list[dict[str, Any]] | None, str, dict[str, Any] | None]:
     quality = config.quality
-    if not quality.advisory_command or not quality.baseline:
-        return _result("SKIP", "no quality advisory configured")
+    if not quality.advisory_command:
+        return None, "", _result("SKIP", "no quality advisory configured")
     try:
-        baseline = load_baseline(cwd / quality.baseline)
+        command = resolve_command(quality.advisory_command)
     except QualityError as exc:
-        return _result("ERROR", str(exc))
-    proc, error = _run_advisory(quality.advisory_command, cwd)
+        return None, "", _result("ERROR", str(exc))
+    proc, error = _run_advisory(command, cwd)
     if error is not None:
-        return error
+        return None, "", error
     assert proc is not None
     output = (proc.stdout + "\n" + proc.stderr).strip()
     missing_module = (
@@ -125,7 +187,7 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
             if missing_module
             else f"advisory command exited {proc.returncode}"
         )
-        return _result(status, detail, output)
+        return None, output, _result(status, detail, output)
     try:
         findings = json.loads(proc.stdout)
         if not isinstance(findings, list) or not all(
@@ -133,20 +195,78 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
         ):
             raise ValueError("advisory output must be a list of findings")
     except (json.JSONDecodeError, ValueError) as exc:
-        return _result("ERROR", f"invalid advisory output: {exc}", output)
+        return None, output, _result(
+            "ERROR", f"invalid advisory output: {exc}", output
+        )
+    return findings, output, None
+
+
+def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
+    quality = config.quality
+    if not quality.advisory_command or not quality.baseline:
+        return _result("SKIP", "no quality advisory configured")
+    try:
+        baseline = load_baseline(cwd / quality.baseline)
+    except QualityError as exc:
+        return _result("ERROR", str(exc))
+    findings, output, error = collect_findings(cwd, config)
+    if error is not None:
+        return error
+    assert findings is not None
     verdict = evaluate(summarize(findings), baseline)
     return _result(verdict["status"], verdict["detail"], output)
 
 
+def _run_findings(cwd: Path, config: FactoryConfig, path: Path) -> int:
+    findings, _output, error = collect_findings(cwd, config)
+    if error is not None:
+        print(f"{error['name']}: {error['status']} — {error['detail']}")
+        if error["output"]:
+            print(error["output"])
+        return EXIT_CODES.get(error["status"], EXIT_ERROR)
+    assert findings is not None
+    try:
+        path.write_text(
+            render_findings(findings, summarize(findings)),
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        print(f"cannot write findings file: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"wrote {path}")
+    return EXIT_PASS
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the advisory baseline")
-    parser.add_argument("--check", action="store_true", help="run the advisory check")
+    parser.add_argument("--check", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worktree", default=None)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--findings",
+        default=None,
+        metavar="PATH",
+        help="write the rendered findings file and exit",
+    )
     args = parser.parse_args(argv)
+    if args.check:
+        print(
+            "--check is no longer needed; run quality.py without it",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
     cwd = Path(args.worktree).expanduser().resolve() if args.worktree else Path.cwd()
     try:
-        result = check_advisory(cwd, load_config(cwd))
+        config = load_config(cwd)
+    except ValueError as exc:
+        print(exc)
+        return EXIT_ERROR
+    if args.findings:
+        return _run_findings(
+            cwd, config, Path(args.findings).expanduser()
+        )
+    try:
+        result = check_advisory(cwd, config)
     except ValueError as exc:
         print(exc)
         return EXIT_ERROR
@@ -156,12 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{result['name']}: {result['status']} — {result['detail']}")
         if result["status"] in {"FAIL", "ERROR"} and result["output"]:
             print(result["output"])
-    return {
-        "PASS": EXIT_PASS,
-        "FAIL": EXIT_FAIL,
-        "SKIP": EXIT_NOT_RUN,
-        "ERROR": EXIT_ERROR,
-    }.get(result["status"], EXIT_ERROR)
+    return EXIT_CODES.get(result["status"], EXIT_ERROR)
 
 
 if __name__ == "__main__":

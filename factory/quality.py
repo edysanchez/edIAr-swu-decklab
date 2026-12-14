@@ -1,6 +1,8 @@
 """Advisory-count ratchet shared by factory check and CI.
 
-The gate is total-only; import-sorting and complexity counts are informational.
+The ratchet is per-category: any category above its baseline fails, even when
+the total falls. The ratchet treats uncategorised codes as ERROR, never
+complexity; ``--findings`` renders them as ``other``.
 ``--findings <path>`` renders the CI findings file; ``--summary-line <path>``
 renders the one-line CI summary; the ratchet stays a separate gate.
 ``{python}`` in the configured command resolves to the running interpreter.
@@ -25,6 +27,8 @@ IMPORT_CODES = frozenset({"I001", "I002"})
 COMPLEXITY_CODES = frozenset(
     {"C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"}
 )
+KNOWN_CODES = IMPORT_CODES | COMPLEXITY_CODES
+MISSING_CODE = "<missing>"
 PYTHON_TOKEN = "{python}"
 SUMMARY_PREFIX = "# ruff-advisory-summary: "
 EXIT_CODES = {
@@ -75,6 +79,33 @@ def classify(code: object) -> str:
     return "other"
 
 
+def _code_label(code: object) -> str:
+    if code is None or code == "":
+        return MISSING_CODE
+    if isinstance(code, str):
+        return code
+    return repr(code)
+
+
+def unknown_codes(findings: list[dict[str, Any]]) -> list[str]:
+    labels: dict[str, str] = {}
+    for finding in findings:
+        code = finding.get("code")
+        if classify(code) != "other":
+            continue
+        label = _code_label(code)
+        location = finding.get("location")
+        if not isinstance(location, dict):
+            location = {}
+        filename = finding.get("filename")
+        row = location.get("row")
+        if isinstance(filename, str) and isinstance(row, int):
+            labels.setdefault(label, f"{label} at {filename}:{row}")
+        else:
+            labels.setdefault(label, label)
+    return sorted(labels.values())
+
+
 def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
     summary = {
         "total": len(findings),
@@ -89,17 +120,39 @@ def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
 
 def evaluate(summary: dict[str, int], baseline: Baseline) -> dict[str, str]:
     other = summary.get("other", 0)
-    other_text = f", {other} other" if other else ""
+    if other:
+        return {
+            "status": "ERROR",
+            "detail": (
+                f"{other} uncategorised findings; "
+                "the ratchet needs a classification"
+            ),
+        }
     detail = (
         f"{summary['total']} total "
         f"({summary['import_sorting']} import-sorting, "
-        f"{summary['complexity']} complexity{other_text}); "
+        f"{summary['complexity']} complexity); "
         f"baseline {baseline.total}"
     )
+    failures = []
+    if summary["import_sorting"] > baseline.import_sorting:
+        failures.append(
+            f"import-sorting {summary['import_sorting']} > "
+            f"{baseline.import_sorting}"
+        )
+    if summary["complexity"] > baseline.complexity:
+        failures.append(
+            f"complexity {summary['complexity']} > {baseline.complexity}"
+        )
+    if failures:
+        return {
+            "status": "FAIL",
+            "detail": f"category above baseline: {', '.join(failures)}; {detail}",
+        }
     if summary["total"] > baseline.total:
         return {
             "status": "FAIL",
-            "detail": f"advisory increased: {detail}",
+            "detail": f"advisory total {summary['total']} > {baseline.total}",
         }
     if summary["total"] < baseline.total:
         return {
@@ -183,7 +236,8 @@ def render_findings(
         lines.append(
             f"{filename}:"
             f"{location.get('row', 0)}:{location.get('column', 0)}: "
-            f"{finding.get('code') or '?'} {finding.get('message', '')}"
+            f"{_code_label(finding.get('code'))} "
+            f"{finding.get('message', '')}"
         )
     return "\n".join(lines).rstrip() + "\n"
 
@@ -265,6 +319,13 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
     if error is not None:
         return error
     assert findings is not None
+    unknown = unknown_codes(findings)
+    if unknown:
+        return _result(
+            "ERROR",
+            f"uncategorised advisory codes: {', '.join(unknown)}",
+            output,
+        )
     verdict = evaluate(summarize(findings), baseline)
     return _result(verdict["status"], verdict["detail"], output)
 

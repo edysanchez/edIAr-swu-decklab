@@ -51,10 +51,11 @@ this page.
 ## Next
 
 1. Start `skill-evals` (T1) with WIP=1: the F2c skill-eval pilot.
-2. `factory-evals` follows after that. Deferred until after the evals: publish
-   the advisory comment only when the ratchet fails (`factory-quality-publish`),
-   and the Ruff cleanup if wanted.
-3. `suspension-fail-closed` remains blocked on a T3 oracle case;
+2. Open `factory-evals` only if the skill pilot is useful; do not queue both
+   eval items now.
+3. Deferred until after the evals: publish the advisory comment only when the
+   ratchet fails (`factory-quality-publish`), and the Ruff cleanup if wanted.
+4. `suspension-fail-closed` remains blocked on a T3 oracle case;
    `legality-policy` is the next product item.
 
 ## Not in the status

@@ -364,6 +364,29 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(result["status"], "ERROR")
         self.assertIn("invalid-syntax", result["detail"])
 
+    def test_unknown_code_reports_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = self._config(root)
+            proc = subprocess.CompletedProcess(
+                args=["ruff"],
+                returncode=1,
+                stdout=json.dumps(
+                    [
+                        {
+                            "code": "invalid-syntax",
+                            "filename": "a.py",
+                            "location": {"row": 3},
+                        }
+                    ]
+                ),
+                stderr="",
+            )
+            with mock.patch.object(quality, "run", return_value=proc):
+                result = quality.check_advisory(root, config)
+        self.assertEqual(result["status"], "ERROR")
+        self.assertIn("invalid-syntax at a.py:3", result["detail"])
+
     def test_missing_code_is_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -652,7 +675,6 @@ class FindingsTests(unittest.TestCase):
                 )
             self.assertEqual(code, 2)
             self.assertFalse(out.exists())
-
 
     def test_main_writes_other_for_unknown_code(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

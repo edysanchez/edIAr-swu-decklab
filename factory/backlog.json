@@ -254,6 +254,30 @@
       "notes": "Follow-up to factory-quality; no gate-semantics change. The summary header is the single source for the sticky comment; there is no JS-side classification. Publish-step if: always() hardening remains a separate workflow change."
     },
     {
+      "id": "skill-evals",
+      "title": "Pilot the skill evals",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": "shareable",
+      "scope": "Add the F2c skill-eval pilot for swu-review: a versioned eval manifest, a manual runner that compares the no-skill baseline with SKILL.md, deterministic assertions, a human rubric, and stored outputs. The pilot is manual/scheduled, not a CI gate; it does not change production behavior, the metric model or the oracle.",
+      "acceptance": [
+        "skills/swu-review/evals/evals.json declares the agreed decks, prompts and assertions",
+        "a command runs the no-skill and SKILL.md conditions and stores both outputs",
+        "the pilot uses 3 decks x 2 conditions x N=3, or records why it differs",
+        "deterministic assertions cover cited cards, resource counts, legality verdicts, no quoted card text and workspace writes",
+        "a human rubric covers strategic accuracy/play lines, substitution quality, clarity and calibration",
+        "one recorded iteration includes a human verdict",
+        "the workflow is documented next to the test commands",
+        "no LLM judge as the primary grader; no CI gate; no tracked card data",
+        "factory check is 9/9 and the full factory suite passes"
+      ],
+      "oracle": [],
+      "source": "docs/eval-engineering-plan-2026-12-10.md (local planning note); F2c in docs/code-health.md",
+      "notes": "First eval stream; factory-evals follows. Manual/scheduled, not CI. Do not add both eval items at once. No agent runner inside factory/factory.py."
+    },
+    {
       "id": "suspension-fail-closed",
       "title": "Legality must fail closed when suspension data is missing or empty",
       "status": "ready",

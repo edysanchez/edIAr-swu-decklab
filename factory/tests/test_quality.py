@@ -422,6 +422,68 @@ class FindingsTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+class SummaryLineTests(unittest.TestCase):
+    def _write(self, path: Path, summary: str) -> None:
+        path.write_text(
+            f"# ruff-advisory-summary: {summary}\n\n"
+            "a.py:1:2: I001 unsorted\n",
+            encoding="utf-8",
+        )
+
+    def test_renders_exact_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            self._write(
+                path,
+                '{"total": 49, "import_sorting": 9, '
+                '"complexity": 40, "other": 0}',
+            )
+            out = io.StringIO()
+            with (
+                contextlib.redirect_stdout(out),
+                mock.patch.object(quality, "run") as run,
+            ):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.getvalue().strip(),
+            "**9** import-sorting · **40** complexity · **0** other",
+        )
+        run.assert_not_called()
+
+    def test_missing_other_defaults_to_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            self._write(
+                path,
+                '{"total": 49, "import_sorting": 9, "complexity": 40}',
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.getvalue().strip().endswith("**0** other"))
+
+    def test_missing_file_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "missing.txt"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("cannot read findings", err.getvalue())
+
+    def test_malformed_header_is_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "findings.txt"
+            path.write_text("not a header\n", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = quality.main(["--summary-line", str(path)])
+        self.assertEqual(code, 3)
+        self.assertIn("missing", err.getvalue())
+
+
 class MainTests(unittest.TestCase):
     def test_exit_codes(self) -> None:
         for status, code in (

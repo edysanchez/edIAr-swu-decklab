@@ -75,14 +75,15 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 Current snapshot — 2026-12-14:
 
 - **Tests:** 107 product tests; 13 Poggle skips without `data/`.
-- **Factory tests:** 211 tooling tests; they need no card data.
+- **Factory tests:** 215 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
 - **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
 - **Ruff advisory:** 49 findings: 9 import-sorting and 40 complexity
-  (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The full list is
-  published in the workflow step summary and in a sticky PR comment. Both come
-  from `quality.py --findings`, so the Ruff select list lives only in
+  (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The run summary shows
+  the counts; the full list is in the step log and in a sticky PR comment. Both
+  come from `quality.py --findings`, and the summary line comes from
+  `quality.py --summary-line`, so the Ruff select list lives only in
   `.factory.toml`. The `factory/quality.py` ratchet fails if the total rises
   above `factory/quality-baseline.json`.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and

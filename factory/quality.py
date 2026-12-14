@@ -1,8 +1,9 @@
 """Advisory-count ratchet shared by factory check and CI.
 
 The gate is total-only; import-sorting and complexity counts are informational.
-``--findings <path>`` renders the CI findings file; the ratchet stays a separate
-gate. ``{python}`` in the configured command resolves to the running interpreter.
+``--findings <path>`` renders the CI findings file; ``--summary-line <path>``
+renders the one-line CI summary; the ratchet stays a separate gate.
+``{python}`` in the configured command resolves to the running interpreter.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ COMPLEXITY_CODES = frozenset(
     {"C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"}
 )
 PYTHON_TOKEN = "{python}"
+SUMMARY_PREFIX = "# ruff-advisory-summary: "
 EXIT_CODES = {
     "PASS": EXIT_PASS,
     "FAIL": EXIT_FAIL,
@@ -119,12 +121,50 @@ def resolve_command(command: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(resolved)
 
 
+def render_summary_line(summary: dict[str, int]) -> str:
+    return (
+        f"**{summary['import_sorting']}** import-sorting · "
+        f"**{summary['complexity']}** complexity · "
+        f"**{summary.get('other', 0)}** other"
+    )
+
+
+def read_summary(path: Path) -> dict[str, int]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise QualityError(f"{path}: cannot read findings: {exc}") from exc
+    line = next(
+        (line for line in text.splitlines() if line.startswith(SUMMARY_PREFIX)),
+        None,
+    )
+    if line is None:
+        raise QualityError(f"{path}: missing {SUMMARY_PREFIX.strip()}")
+    try:
+        payload = json.loads(line[len(SUMMARY_PREFIX):])
+    except json.JSONDecodeError as exc:
+        raise QualityError(f"{path}: invalid summary: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise QualityError(f"{path}: summary must be an object")
+    values: dict[str, int] = {}
+    for key in ("total", "import_sorting", "complexity"):
+        value = payload.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise QualityError(f"{path}: {key} must be a non-negative integer")
+        values[key] = value
+    other = payload.get("other", 0)
+    if isinstance(other, bool) or not isinstance(other, int) or other < 0:
+        raise QualityError(f"{path}: other must be a non-negative integer")
+    values["other"] = other
+    return values
+
+
 def render_findings(
     findings: list[dict[str, Any]],
     summary: dict[str, int],
     cwd: Path | None = None,
 ) -> str:
-    header = "# ruff-advisory-summary: " + json.dumps(summary, sort_keys=True)
+    header = SUMMARY_PREFIX + json.dumps(summary, sort_keys=True)
     lines = [header, ""]
     for finding in findings:
         filename = finding.get("filename", "?")
@@ -229,6 +269,18 @@ def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
     return _result(verdict["status"], verdict["detail"], output)
 
 
+def _run_summary_line(cwd: Path, path: Path) -> int:
+    if not path.is_absolute():
+        path = cwd / path
+    try:
+        summary = read_summary(path)
+    except QualityError as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_ERROR
+    print(render_summary_line(summary))
+    return EXIT_PASS
+
+
 def _run_findings(cwd: Path, config: FactoryConfig, path: Path) -> int:
     findings, _output, error = collect_findings(cwd, config)
     if error is not None:
@@ -260,6 +312,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="write the rendered findings file and exit",
     )
+    parser.add_argument(
+        "--summary-line",
+        default=None,
+        metavar="PATH",
+        help="print the one-line summary from a findings file",
+    )
     args = parser.parse_args(argv)
     if args.check:
         print(
@@ -268,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_ERROR
     cwd = Path(args.worktree).expanduser().resolve() if args.worktree else Path.cwd()
+    if args.summary_line:
+        return _run_summary_line(
+            cwd, Path(args.summary_line).expanduser()
+        )
     try:
         config = load_config(cwd)
     except ValueError as exc:

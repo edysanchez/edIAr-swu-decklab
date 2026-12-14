@@ -216,9 +216,11 @@ baseline = "factory/quality-baseline.json"
 `{python}` resolves to the interpreter running the factory; any other `{...}`
 token is a config error. `quality.py --findings <path>` writes the CI findings
 file from the same configured command, so the Ruff select list lives only in
-this file. The ratchet runs separately and fails when the advisory total is
-above the tracked baseline. A decrease is a pass; update the baseline manually
-after a reviewed cleanup. Missing `[quality]` leaves the check `SKIP`.
+this file. `quality.py --summary-line <path>` renders the one-line summary used
+by the workflow's run summary. The ratchet runs separately and fails when the
+advisory total is above the tracked baseline. A decrease is a pass; update the
+baseline manually after a reviewed cleanup. Missing `[quality]` leaves the
+check `SKIP`.
 
 The core builds the commands. If the file is missing, `tests` and
 `mypy-scripts` are `SKIP` (NOT RUN); do not add product test or script paths

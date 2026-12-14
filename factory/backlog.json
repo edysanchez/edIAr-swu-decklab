@@ -207,7 +207,7 @@
     {
       "id": "factory-quality",
       "title": "Compare the advisory ratchet per category",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T2",
       "data_touch": false,
@@ -233,7 +233,7 @@
     {
       "id": "factory-quality-invocation",
       "title": "Single-source the advisory command and fix its invocation",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,

@@ -8,6 +8,7 @@ skills/data
 /cases/
 /reports/
 *.pdf
+skills/swu-review/evals/runs/
 
 # Factory backlog lock, held while `new` mutates the queue.
 .factory-backlog.lock

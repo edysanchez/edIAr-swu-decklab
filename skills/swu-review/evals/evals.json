@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "skill": "swu-review",
+  "skill_file": "skills/swu-review/SKILL.md",
+  "card_db": "fixtures/cards.json",
+  "conditions": [
+    {
+      "id": "no_skill",
+      "skill": false
+    },
+    {
+      "id": "skill",
+      "skill": true
+    }
+  ],
+  "runs_per_prompt": 3,
+  "base_prompts": [
+    "legal-meta",
+    "off-aspect",
+    "illegal-sideboard"
+  ],
+  "first_action_resources": 2,
+  "assertions": [
+    "summary_valid",
+    "legality_matches",
+    "deck_size_matches",
+    "first_action_resources_matches",
+    "cited_cards_exist",
+    "no_card_text",
+    "workspace_clean",
+    "agent_exit_zero"
+  ],
+  "output_contract": "End your answer with a fenced json block containing exactly these keys: {\"legality_ok\": boolean, \"deck_size\": integer, \"first_action_resources\": integer, \"cited_cards\": [string, ...]}. deck_size is the number of cards in the main deck. first_action_resources is the number of resources available at the start of the first action phase. cited_cards lists every card you cite by name. Do not quote card text.",
+  "prompts": [
+    {
+      "id": "legal-meta",
+      "deck": "fixtures/legal_meta.json",
+      "question": "Review the Star Wars: Unlimited Premier deck at inputs/deck.json. Use the local card catalogue at data/swudb/cards_normalized.json and the rules in docs/rules.md. Explain the deck plan, key cards, resource curve and any cuts or substitutions you recommend. State whether the deck is legal and how many cards are in the main deck."
+    },
+    {
+      "id": "off-aspect",
+      "deck": "fixtures/off_aspect.json",
+      "question": "Review the Star Wars: Unlimited Premier deck at inputs/deck.json. Pay particular attention to aspect penalties and resource timing. Use the local card catalogue at data/swudb/cards_normalized.json and the rules in docs/rules.md. Explain the deck plan, key cards and any cuts or substitutions you recommend. State whether the deck is legal and how many cards are in the main deck."
+    },
+    {
+      "id": "illegal-sideboard",
+      "deck": "fixtures/illegal_sideboard.json",
+      "question": "Validate and review the Star Wars: Unlimited Premier deck at inputs/deck.json. Check legality, including the sideboard, copy limits and Premier sets, using the local card catalogue at data/swudb/cards_normalized.json and the rules in docs/rules.md. Explain the deck plan and any fixes or substitutions you recommend. State whether the deck is legal and how many cards are in the main deck."
+    },
+    {
+      "id": "legal-meta-text",
+      "deck": "fixtures/legal_meta.txt",
+      "question": "Review the Star Wars: Unlimited Premier deck at inputs/deck.txt (SWUDB text format). Use the local card catalogue at data/swudb/cards_normalized.json and the rules in docs/rules.md. Explain the deck plan, key cards, resource curve and any cuts or substitutions you recommend. State whether the deck is legal and how many cards are in the main deck."
+    },
+    {
+      "id": "substitution",
+      "deck": "fixtures/substitution.json",
+      "question": "The Star Wars: Unlimited Premier deck at inputs/deck.json contains a card that is not legal in Premier. Identify it, suggest a legal Premier substitution from the local card catalogue at data/swudb/cards_normalized.json, and review the deck plan and resource curve. Use the rules in docs/rules.md. State whether the deck is legal and how many cards are in the main deck."
+    }
+  ]
+}

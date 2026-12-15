@@ -256,7 +256,7 @@
     {
       "id": "skill-evals",
       "title": "Pilot the skill evals",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,
@@ -287,9 +287,10 @@
       "risk": "T2",
       "data_touch": false,
       "milestone": "shareable",
-      "scope": "Narrow the frontmatter description in skills/swu-review/SKILL.md to Star Wars: Unlimited Premier deck lists and exclude single-card questions, other card games and general rules, without changing the review protocol or scripts. The skill-evals trigger-3 run passed 19/20 queries; the only failure was sn-07, \"What is the best card in Star Wars Unlimited?\", a single-card near-miss that triggered the skill. Rerun the 20-query trigger set from skills/swu-review/evals/trigger-set.json and record the queries and results.",
+      "scope": "Narrow the frontmatter description in skills/swu-review/SKILL.md to Star Wars: Unlimited Premier deck lists and exclude single-card-only questions without deck context, other card games and general rules, without changing the review protocol or scripts. Questions about cuts, additions or substitutions for a deck remain in scope even when they name one card. The skill-evals trigger-3 run passed 19/20 queries; the only failure was sn-07, \"What is the best card in Star Wars Unlimited?\", a single-card near-miss that triggered the skill. Rerun the 20-query trigger set from skills/swu-review/evals/trigger-set.json and record the queries and results.",
       "acceptance": [
-        "the SKILL.md frontmatter description targets Star Wars: Unlimited Premier deck lists and excludes single-card questions, other card games and general rules",
+        "the SKILL.md frontmatter description targets Star Wars: Unlimited Premier deck lists and excludes single-card-only questions without deck context, other card games and general rules",
+        "deck-context card questions (cuts, additions and substitutions naming a card) remain in scope and are not excluded by the wording",
         "the 20-query trigger set is rerun and queries plus results are stored",
         "sn-07 no longer triggers the skill",
         "all 10 should-trigger queries still trigger the skill",
@@ -299,7 +300,7 @@
       ],
       "oracle": [],
       "source": "PR #32 skill-evals pilot: trigger-3 19/20, sn-07 near-miss; F2c in docs/code-health.md (local)",
-      "notes": "T2 because the SKILL.md description changes skill triggering behaviour, which the unit suite cannot see. Do not edit SKILL.md in skill-evals. Keep the 20 queries unchanged so the rerun is comparable; if the trigger harness itself needs a change, split that work. The deck-lists-only boundary is temporary: once single-card lookup and advice are supported, a future item widens the description and revisits the trigger set (including sn-07)."
+      "notes": "T2 because the SKILL.md description changes skill triggering behaviour, which the unit suite cannot see. Do not edit SKILL.md in skill-evals. Keep the 20 queries unchanged so the rerun is comparable; if the trigger harness itself needs a change, split that work. A separate diagnostic query pair (a deck-context add-card question and a generic single-card question) may be run without altering the 20-query set. The deck-lists-only boundary is temporary: once single-card lookup and advice are supported, a future item widens the description and revisits the trigger set (including sn-07)."
     },
     {
       "id": "suspension-fail-closed",

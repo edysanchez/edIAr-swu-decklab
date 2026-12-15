@@ -254,6 +254,32 @@
       "notes": "Follow-up to factory-quality; no gate-semantics change. The summary header is the single source for the sticky comment; there is no JS-side classification. Publish-step if: always() hardening remains a separate workflow change."
     },
     {
+      "id": "skill-evals",
+      "title": "Pilot the skill evals",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": "shareable",
+      "scope": "Add the F2c skill-eval pilot for swu-review. Conditions: no skill vs SKILL.md. Prompts: legal meta deck, off-aspect stress deck, illegal-sideboard deck, the same deck in text format, and a deck that needs a substitution. Base matrix: 3 decks x 2 conditions x N=3; the text-format variant and substitution prompt are additional runs or a recorded reduction. Graders: deterministic assertions first, a human rubric second. The pilot is manual/scheduled, not a CI gate; it does not change production behaviour, the metric model or the oracle. The runner lives under skills/swu-review/evals/, not in factory/factory.py.",
+      "acceptance": [
+        "skills/swu-review/evals/evals.json declares the five prompts and their assertions",
+        "a command runs the no-skill and SKILL.md conditions and stores both outputs (gitignored; no card text)",
+        "the base matrix is 3 decks x 2 conditions x N=3; the text-format variant and substitution prompt are additional runs, or the reduction is recorded",
+        "deterministic assertions: every cited card exists in the catalogue; resource counts match docs/metrics.md; the verdict agrees with legality.ok; the report quotes no card text; the run writes nothing outside the workspace",
+        "a human rubric covers strategic accuracy and play lines; substitution quality (card exists, aspect and set-pool reasons); clarity and actionability; calibration (no invented certainty)",
+        "one recorded iteration includes the maintainer's verdict, the run metadata (model, temperature, commit, date) and whether the rubric was blind",
+        "the five metrics are recorded: factual error rate, legality/numeric accuracy, rubric score, report consistency across N, latency and token cost",
+        "the SKILL.md description is run against an 8-10 should-trigger / 8-10 should-not-trigger set including near misses; queries and results are stored, and a failure opens a separate T2 description item",
+        "the workflow is documented next to the test commands and referenced from AGENTS.md",
+        "no LLM judge as the primary grader; no CI gate; no tracked card data; no eval-harness or agent runner in factory/factory.py",
+        "factory check is 9/9 and the full factory suite passes"
+      ],
+      "oracle": [],
+      "source": "docs/eval-engineering-plan-2026-12-10.md (local); F2c in docs/code-health.md (local)",
+      "notes": "T1 because this is tests/tooling/docs only; no production, engine, metric-model or oracle behaviour changes; the human approves the tier by merging this intake. The trigger-set measurement is included; editing the SKILL.md description is a separate T2 follow-up if it fails. Decks are synthetic/sanitized; stored outputs are gitignored and contain no card text. Milestone shareable because F2c is F2 and the pilot makes eval failures explicit. First eval stream; factory-evals follows only if the pilot is useful. Manual/scheduled, not CI. Do not add both eval items at once."
+    },
+    {
       "id": "suspension-fail-closed",
       "title": "Legality must fail closed when suspension data is missing or empty",
       "status": "ready",

@@ -58,8 +58,10 @@ python3 skills/swu-review/evals/run_evals.py trigger --model <provider/model>
 
 The trigger run uses 4 workers by default (`--workers`), records whether the
 OpenCode `skill` tool loaded `swu-review` (`triggered`), and writes a
-`passed`/`failed`/`unknown` summary in `trigger-results.json`. A per-query
-timeout leaves `triggered: null`.
+`passed`/`failed`/`unknown` summary in `trigger-results.json`. Should-trigger
+queries declare a `deck` fixture; should-not queries run without one. A query
+that times out before the skill tool is seen is `unknown`; if the skill tool
+was already called, it still counts as triggered.
 
 After grading the A/B packet (`review/<prompt>/run-<n>/A.md`, `B.md`), copy
 `verdict-template.json` to `verdict.json`, fill it, and record the score. If the

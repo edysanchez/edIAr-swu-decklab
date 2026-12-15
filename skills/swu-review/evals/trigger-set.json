@@ -3,43 +3,53 @@
   "should_trigger": [
     {
       "id": "st-01",
-      "query": "Review my Star Wars: Unlimited Premier deck for legality and strategy."
+      "query": "Review my Star Wars: Unlimited Premier deck for legality and strategy.",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-02",
-      "query": "Is this SWU deck legal? Check the sideboard and copy limits."
+      "query": "Is this SWU deck legal? Check the sideboard and copy limits.",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-03",
-      "query": "What should I cut from my Sabine Wren deck?"
+      "query": "What should I cut from my Sabine Wren deck?",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-04",
-      "query": "Analyze the curve and resource timing of this Star Wars Unlimited deck."
+      "query": "Analyze the curve and resource timing of this Star Wars Unlimited deck.",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-05",
-      "query": "Suggest substitutions for three off-aspect cards in my Premier deck."
+      "query": "Suggest substitutions for three off-aspect cards in my Premier deck.",
+      "deck": "fixtures/off_aspect.json"
     },
     {
       "id": "st-06",
-      "query": "Validate this SWUDB deck export against the Premier rules."
+      "query": "Validate this SWUDB deck export against the Premier rules.",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-07",
-      "query": "How good is this Star Wars Unlimited deck? Give me a strategic review."
+      "query": "How good is this Star Wars Unlimited deck? Give me a strategic review.",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-08",
-      "query": "Check the aspect penalties and draw odds in my deck."
+      "query": "Check the aspect penalties and draw odds in my deck.",
+      "deck": "fixtures/legal_meta.json"
     },
     {
       "id": "st-09",
-      "query": "Review this deck list in text format and tell me what to change."
+      "query": "Review this deck list in text format and tell me what to change.",
+      "deck": "fixtures/legal_meta.txt"
     },
     {
       "id": "st-10",
-      "query": "My deck has an illegal sideboard; what does it need?"
+      "query": "My deck has an illegal sideboard; what does it need?",
+      "deck": "fixtures/illegal_sideboard.json"
     }
   ],
   "should_not_trigger": [

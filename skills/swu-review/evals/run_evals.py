@@ -82,7 +82,6 @@ class SuiteContext:
 class TriggerContext:
     args: argparse.Namespace
     card_db_path: Path
-    legal_deck: Path
     run_dir: Path
 
 
@@ -420,7 +419,7 @@ def build_sandbox(
     workspace: Path,
     include_skill: bool,
     card_db: Path,
-    deck: Path,
+    deck: Path | None = None,
 ) -> None:
     if workspace.exists():
         shutil.rmtree(workspace)
@@ -453,9 +452,10 @@ def build_sandbox(
     db_dst = workspace / "data" / "swudb" / "cards_normalized.json"
     db_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(card_db, db_dst)
-    inputs = workspace / "inputs"
-    inputs.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(deck, inputs / ("deck" + deck.suffix))
+    if deck is not None:
+        inputs = workspace / "inputs"
+        inputs.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(deck, inputs / ("deck" + deck.suffix))
 
 
 def agent_command(args: argparse.Namespace) -> list[str]:
@@ -482,11 +482,17 @@ def run_agent(
             text=True,
             timeout=timeout,
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", "replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", "replace")
         return {
             "rc": 124,
-            "stdout": "",
-            "stderr": f"timeout after {timeout}s",
+            "stdout": stdout,
+            "stderr": stderr or f"timeout after {timeout}s",
             "latency": time.monotonic() - start,
         }
     except FileNotFoundError as exc:
@@ -906,7 +912,6 @@ def _run_trigger_query(
 ) -> dict[str, Any]:
     args = context.args
     card_db_path = context.card_db_path
-    legal_deck = context.legal_deck
     run_dir = context.run_dir
     query_id = query["id"]
     base = run_dir / "trigger" / query_id
@@ -914,7 +919,13 @@ def _run_trigger_query(
     workspace = base / "workspace"
     temp_workspace = Path(tempfile.mkdtemp(prefix="swu-eval-"))
     try:
-        build_sandbox(temp_workspace, True, card_db_path, legal_deck)
+        deck_value = query.get("deck")
+        deck_path = (
+            EVALS_DIR / deck_value
+            if isinstance(deck_value, str)
+            else None
+        )
+        build_sandbox(temp_workspace, True, card_db_path, deck_path)
         result = run_agent(
             agent_command(args),
             query["query"],
@@ -929,7 +940,12 @@ def _run_trigger_query(
     parsed = parse_agent_output(result["stdout"])
     text = parsed["text"]
     (base / "output.md").write_text(text + "\n", encoding="utf-8")
-    triggered = parsed["skill_used"] if result["rc"] == 0 else None
+    if parsed["skill_used"]:
+        triggered = True
+    elif result["rc"] == 0:
+        triggered = False
+    else:
+        triggered = None
     meta = {
         "query_id": query_id,
         "query": query["query"],
@@ -963,7 +979,6 @@ def trigger_command(args: argparse.Namespace) -> int:
         print(f"run directory already exists: {run_dir}", file=sys.stderr)
         return 2
     card_db_path = EVALS_DIR / manifest["card_db"]
-    legal_deck = EVALS_DIR / manifest["prompts"][0]["deck"]
     run_dir.mkdir(parents=True)
     queries: list[tuple[dict[str, Any], bool]] = []
     for group, expected in (
@@ -975,7 +990,6 @@ def trigger_command(args: argparse.Namespace) -> int:
     context = TriggerContext(
         args=args,
         card_db_path=card_db_path,
-        legal_deck=legal_deck,
         run_dir=run_dir,
     )
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:

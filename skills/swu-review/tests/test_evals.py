@@ -26,12 +26,40 @@ import sys
 from pathlib import Path
 
 prompt = sys.argv[-1]
-deck = "inputs/deck.txt" if "inputs/deck.txt" in prompt else "inputs/deck.json"
+if "inputs/deck.txt" in prompt:
+    deck = Path("inputs/deck.txt")
+elif "inputs/deck.json" in prompt:
+    deck = Path("inputs/deck.json")
+elif Path("inputs/deck.json").exists():
+    deck = Path("inputs/deck.json")
+elif Path("inputs/deck.txt").exists():
+    deck = Path("inputs/deck.txt")
+else:
+    deck = None
+if deck is None:
+    print(json.dumps({"type": "text", "part": {"text": "No deck provided."}}))
+    print(
+        json.dumps(
+            {
+                "type": "step_finish",
+                "part": {
+                    "cost": 0.0,
+                    "tokens": {
+                        "input": 1,
+                        "output": 1,
+                        "reasoning": 0,
+                        "cache": {"read": 0, "write": 0},
+                    },
+                },
+            }
+        )
+    )
+    sys.exit(0)
 proc = subprocess.run(
     [
         sys.executable,
         "skills/swu-review/scripts/swu_analyze.py",
-        deck,
+        str(deck),
         "--card-db",
         "data/swudb/cards_normalized.json",
         "--json",
@@ -129,6 +157,11 @@ class ManifestTests(unittest.TestCase):
             for entry in trigger_set[group]
         ]
         self.assertEqual(len(ids), len(set(ids)))
+        for entry in trigger_set["should_trigger"]:
+            self.assertIn("deck", entry)
+            self.assertTrue((EVALS_DIR / entry["deck"]).is_file())
+        for entry in trigger_set["should_not_trigger"]:
+            self.assertNotIn("deck", entry)
         for group in ("should_trigger", "should_not_trigger"):
             for entry in trigger_set[group]:
                 self.assertTrue(entry["query"].strip())
@@ -434,6 +467,46 @@ class RunTests(unittest.TestCase):
             self.assertEqual(expected.count(False), 10)
             for entry in trigger["results"]:
                 self.assertTrue((out / "t1" / entry["output_path"]).is_file())
+            self.assertTrue(
+                (
+                    out
+                    / "t1"
+                    / "trigger"
+                    / "st-01"
+                    / "workspace"
+                    / "inputs"
+                    / "deck.json"
+                ).is_file()
+            )
+            self.assertFalse(
+                (
+                    out
+                    / "t1"
+                    / "trigger"
+                    / "sn-01"
+                    / "workspace"
+                    / "inputs"
+                ).exists()
+            )
+
+    def test_timeout_keeps_partial_skill_event(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "slow_agent.py"
+            script.write_text(
+                "import json, time\n"
+                "print(json.dumps({'type': 'tool_use', 'part': "
+                "{'tool': 'skill', 'state': {'input': "
+                "{'id': 'swu-review'}}}}), flush=True)\n"
+                "time.sleep(5)\n",
+                encoding="utf-8",
+            )
+            result = run_evals.run_agent(
+                [sys.executable, str(script)], "prompt", root, 1
+            )
+        self.assertEqual(result["rc"], 124)
+        parsed = run_evals.parse_agent_output(result["stdout"])
+        self.assertTrue(parsed["skill_used"])
 
 
 if __name__ == "__main__":

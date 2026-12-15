@@ -74,7 +74,7 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 
 Current snapshot — 2026-12-15:
 
-- **Tests:** 117 product tests; 13 Poggle skips without `data/`.
+- **Tests:** 118 product tests; 13 Poggle skips without `data/`.
 - **Factory tests:** 238 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.

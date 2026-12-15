@@ -162,6 +162,15 @@ class ParsingTests(unittest.TestCase):
         stdout = "\n".join(
             [
                 json.dumps({"type": "step_start"}),
+                json.dumps(
+                    {
+                        "type": "tool_use",
+                        "part": {
+                            "tool": "skill",
+                            "state": {"input": {"id": "swu-review"}},
+                        },
+                    }
+                ),
                 json.dumps({"type": "text", "part": {"text": "hello"}}),
                 json.dumps(
                     {
@@ -184,6 +193,7 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(parsed["cost"], 0.02)
         self.assertEqual(parsed["tokens"]["input"], 10)
         self.assertEqual(parsed["tokens"]["cache_read"], 2)
+        self.assertTrue(parsed["skill_used"])
 
     def test_parse_plain_text_fallback(self) -> None:
         parsed = run_evals.parse_agent_output("plain output")

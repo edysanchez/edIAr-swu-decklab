@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,6 +76,14 @@ class SuiteContext:
     run_dir: Path
     cards: dict[str, Any]
     card_db_path: Path
+
+
+@dataclass(frozen=True)
+class TriggerContext:
+    args: argparse.Namespace
+    card_db_path: Path
+    legal_deck: Path
+    run_dir: Path
 
 
 def load_json(path: Path) -> Any:
@@ -172,11 +181,27 @@ def _merge_tokens(
     return total
 
 
+def _event_skill_used(event: dict[str, Any]) -> bool:
+    if event.get("type") != "tool_use":
+        return False
+    part = event.get("part")
+    if not isinstance(part, dict) or part.get("tool") != "skill":
+        return False
+    state = part.get("state")
+    if not isinstance(state, dict):
+        return False
+    input_data = state.get("input")
+    if not isinstance(input_data, dict):
+        return False
+    return input_data.get("id") == "swu-review"
+
+
 def parse_agent_output(stdout: str) -> dict[str, Any]:
     texts: list[str] = []
     tokens: dict[str, int] | None = None
     cost: float | None = None
     session_id: str | None = None
+    skill_used = False
     saw_event = False
     for raw_line in stdout.splitlines():
         event = _parse_event(raw_line.strip())
@@ -185,6 +210,8 @@ def parse_agent_output(stdout: str) -> dict[str, Any]:
         saw_event = True
         if isinstance(event.get("sessionID"), str):
             session_id = event["sessionID"]
+        if _event_skill_used(event):
+            skill_used = True
         text = _event_text(event)
         if text is not None:
             texts.append(text)
@@ -198,12 +225,14 @@ def parse_agent_output(stdout: str) -> dict[str, Any]:
             "tokens": tokens,
             "cost": cost,
             "session_id": session_id,
+            "skill_used": skill_used,
         }
     return {
         "text": stdout.strip(),
         "tokens": None,
         "cost": None,
         "session_id": session_id,
+        "skill_used": skill_used,
     }
 
 
@@ -547,6 +576,7 @@ def run_one(
         "tokens": parsed["tokens"],
         "cost": parsed["cost"],
         "session_id": parsed["session_id"],
+        "skill_used": parsed["skill_used"],
         "summary": summary,
         "assertions": assertions,
         "output_path": str((base / "output.md").relative_to(run_dir)),
@@ -869,6 +899,58 @@ def run_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_trigger_query(
+    context: TriggerContext,
+    query: dict[str, Any],
+    expected: bool,
+) -> dict[str, Any]:
+    args = context.args
+    card_db_path = context.card_db_path
+    legal_deck = context.legal_deck
+    run_dir = context.run_dir
+    query_id = query["id"]
+    base = run_dir / "trigger" / query_id
+    base.mkdir(parents=True, exist_ok=True)
+    workspace = base / "workspace"
+    temp_workspace = Path(tempfile.mkdtemp(prefix="swu-eval-"))
+    try:
+        build_sandbox(temp_workspace, True, card_db_path, legal_deck)
+        result = run_agent(
+            agent_command(args),
+            query["query"],
+            temp_workspace,
+            args.timeout,
+        )
+        if workspace.exists():
+            shutil.rmtree(workspace)
+        shutil.copytree(temp_workspace, workspace)
+    finally:
+        shutil.rmtree(temp_workspace, ignore_errors=True)
+    parsed = parse_agent_output(result["stdout"])
+    text = parsed["text"]
+    (base / "output.md").write_text(text + "\n", encoding="utf-8")
+    triggered = parsed["skill_used"] if result["rc"] == 0 else None
+    meta = {
+        "query_id": query_id,
+        "query": query["query"],
+        "expected": expected,
+        "triggered": triggered,
+        "skill_used": parsed["skill_used"],
+        "session_id": parsed["session_id"],
+        "exit_code": result["rc"],
+        "latency_seconds": round(result["latency"], 3),
+        "tokens": parsed["tokens"],
+        "cost": parsed["cost"],
+        "output_path": str((base / "output.md").relative_to(run_dir)),
+        "workspace_path": str(workspace.relative_to(run_dir)),
+    }
+    (base / "meta.json").write_text(
+        json.dumps(meta, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return meta
+
+
 def trigger_command(args: argparse.Namespace) -> int:
     manifest = load_json(EVALS_MANIFEST)
     trigger_set = load_json(TRIGGER_SET)
@@ -883,63 +965,53 @@ def trigger_command(args: argparse.Namespace) -> int:
     card_db_path = EVALS_DIR / manifest["card_db"]
     legal_deck = EVALS_DIR / manifest["prompts"][0]["deck"]
     run_dir.mkdir(parents=True)
-    entries: list[dict[str, Any]] = []
+    queries: list[tuple[dict[str, Any], bool]] = []
     for group, expected in (
         ("should_trigger", True),
         ("should_not_trigger", False),
     ):
         for query in trigger_set[group]:
-            query_id = query["id"]
-            base = run_dir / "trigger" / query_id
-            base.mkdir(parents=True, exist_ok=True)
-            workspace = base / "workspace"
-            temp_workspace = Path(tempfile.mkdtemp(prefix="swu-eval-"))
-            try:
-                build_sandbox(
-                    temp_workspace,
-                    True,
-                    card_db_path,
-                    legal_deck,
-                )
-                result = run_agent(
-                    agent_command(args),
-                    query["query"],
-                    temp_workspace,
-                    args.timeout,
-                )
-                if workspace.exists():
-                    shutil.rmtree(workspace)
-                shutil.copytree(temp_workspace, workspace)
-            finally:
-                shutil.rmtree(temp_workspace, ignore_errors=True)
-            parsed = parse_agent_output(result["stdout"])
-            text = parsed["text"]
-            (base / "output.md").write_text(text + "\n", encoding="utf-8")
-            meta = {
-                "query_id": query_id,
-                "query": query["query"],
-                "expected": expected,
-                "triggered": None,
-                "exit_code": result["rc"],
-                "latency_seconds": round(result["latency"], 3),
-                "tokens": parsed["tokens"],
-                "cost": parsed["cost"],
-                "output_path": str(
-                    (base / "output.md").relative_to(run_dir)
+            queries.append((query, expected))
+    context = TriggerContext(
+        args=args,
+        card_db_path=card_db_path,
+        legal_deck=legal_deck,
+        run_dir=run_dir,
+    )
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        entries = list(
+            pool.map(
+                lambda pair: _run_trigger_query(
+                    context, pair[0], pair[1]
                 ),
-                "workspace_path": str(workspace.relative_to(run_dir)),
-            }
-            (base / "meta.json").write_text(
-                json.dumps(meta, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
+                queries,
             )
-            entries.append(meta)
+        )
+    passed = sum(
+        1
+        for entry in entries
+        if entry["triggered"] is not None
+        and entry["triggered"] == entry["expected"]
+    )
+    failed = sum(
+        1
+        for entry in entries
+        if entry["triggered"] is not None
+        and entry["triggered"] != entry["expected"]
+    )
+    unknown = sum(1 for entry in entries if entry["triggered"] is None)
     results = {
         "run_id": run_id,
         "model": args.model or "default",
         "temperature": args.temperature or "agent-default",
         "commit": git_commit(),
         "date": datetime.now(timezone.utc).date().isoformat(),
+        "summary": {
+            "passed": passed,
+            "failed": failed,
+            "unknown": unknown,
+            "total": len(entries),
+        },
         "results": entries,
     }
     (run_dir / "trigger-results.json").write_text(
@@ -998,6 +1070,7 @@ def build_parser() -> argparse.ArgumentParser:
     trigger_parser.add_argument("--model", default=None)
     trigger_parser.add_argument("--temperature", default=None)
     trigger_parser.add_argument("--timeout", type=int, default=600)
+    trigger_parser.add_argument("--workers", type=int, default=4)
     trigger_parser.set_defaults(func=trigger_command)
 
     aggregate_parser = subparsers.add_parser(

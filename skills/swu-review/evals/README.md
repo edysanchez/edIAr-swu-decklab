@@ -56,6 +56,11 @@ Run the trigger set:
 python3 skills/swu-review/evals/run_evals.py trigger --model <provider/model>
 ```
 
+The trigger run uses 4 workers by default (`--workers`), records whether the
+OpenCode `skill` tool loaded `swu-review` (`triggered`), and writes a
+`passed`/`failed`/`unknown` summary in `trigger-results.json`. A per-query
+timeout leaves `triggered: null`.
+
 After grading the A/B packet (`review/<prompt>/run-<n>/A.md`, `B.md`), copy
 `verdict-template.json` to `verdict.json`, fill it, and record the score. If the
 output itself reveals which condition is which (for example, the agent names
@@ -82,8 +87,9 @@ Everything under `skills/swu-review/evals/runs/` is gitignored. Each run writes:
 - `verdict-template.json` — the human record.
 
 Trigger runs write `trigger-results.json` plus `trigger/<query-id>/output.md`.
-The trigger-set decision is human: a description failure opens a separate T2
-item.
+The `triggered` result comes from the OpenCode `skill` tool call for
+`swu-review`; the trigger-set decision is human: a description failure opens a
+separate T2 item.
 
 ## Boundaries
 

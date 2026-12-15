@@ -280,6 +280,28 @@
       "notes": "T1 because this is tests/tooling/docs only; no production, engine, metric-model or oracle behaviour changes; the human approves the tier by merging this intake. The trigger-set measurement is included; editing the SKILL.md description is a separate T2 follow-up if it fails. Decks are synthetic/sanitized; stored outputs are gitignored and contain no card text. Milestone shareable because F2c is F2 and the pilot makes eval failures explicit. First eval stream; factory-evals follows only if the pilot is useful. Manual/scheduled, not CI. Do not add both eval items at once."
     },
     {
+      "id": "skill-description",
+      "title": "Narrow the swu-review skill description to deck lists",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T2",
+      "data_touch": false,
+      "milestone": "shareable",
+      "scope": "Narrow the frontmatter description in skills/swu-review/SKILL.md to Star Wars: Unlimited Premier deck lists and exclude single-card questions, other card games and general rules, without changing the review protocol or scripts. The skill-evals trigger-3 run passed 19/20 queries; the only failure was sn-07, \"What is the best card in Star Wars Unlimited?\", a single-card near-miss that triggered the skill. Rerun the 20-query trigger set from skills/swu-review/evals/trigger-set.json and record the queries and results.",
+      "acceptance": [
+        "the SKILL.md frontmatter description targets Star Wars: Unlimited Premier deck lists and excludes single-card questions, other card games and general rules",
+        "the 20-query trigger set is rerun and queries plus results are stored",
+        "sn-07 no longer triggers the skill",
+        "all 10 should-trigger queries still trigger the skill",
+        "no other false positives among the should-not-trigger queries",
+        "the review protocol, scripts and eval runner are unchanged; only the description and its trigger evidence change",
+        "the packet records the trigger run metadata (model, commit, date) and the eval iteration"
+      ],
+      "oracle": [],
+      "source": "PR #32 skill-evals pilot: trigger-3 19/20, sn-07 near-miss; F2c in docs/code-health.md (local)",
+      "notes": "T2 because the SKILL.md description changes skill triggering behaviour, which the unit suite cannot see. Do not edit SKILL.md in skill-evals. Keep the 20 queries unchanged so the rerun is comparable; if the trigger harness itself needs a change, split that work."
+    },
+    {
       "id": "suspension-fail-closed",
       "title": "Legality must fail closed when suspension data is missing or empty",
       "status": "ready",

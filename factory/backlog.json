@@ -299,7 +299,7 @@
       ],
       "oracle": [],
       "source": "PR #32 skill-evals pilot: trigger-3 19/20, sn-07 near-miss; F2c in docs/code-health.md (local)",
-      "notes": "T2 because the SKILL.md description changes skill triggering behaviour, which the unit suite cannot see. Do not edit SKILL.md in skill-evals. Keep the 20 queries unchanged so the rerun is comparable; if the trigger harness itself needs a change, split that work."
+      "notes": "T2 because the SKILL.md description changes skill triggering behaviour, which the unit suite cannot see. Do not edit SKILL.md in skill-evals. Keep the 20 queries unchanged so the rerun is comparable; if the trigger harness itself needs a change, split that work. The deck-lists-only boundary is temporary: once single-card lookup and advice are supported, a future item widens the description and revisits the trigger set (including sn-07)."
     },
     {
       "id": "suspension-fail-closed",

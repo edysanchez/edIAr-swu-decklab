@@ -72,9 +72,9 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 
 ## Baselines
 
-Current snapshot — 2026-12-14:
+Current snapshot — 2026-12-15:
 
-- **Tests:** 107 product tests; 13 Poggle skips without `data/`.
+- **Tests:** 117 product tests; 13 Poggle skips without `data/`.
 - **Factory tests:** 238 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
@@ -91,6 +91,8 @@ Current snapshot — 2026-12-14:
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.
+- **Skill evals:** manual/scheduled pilot, not a CI gate; see
+  [`../skills/swu-review/evals/README.md`](../skills/swu-review/evals/README.md).
 
 The advisory ratchet is per-category: it fails when either category is above
 its baseline and allows decreases. Do not turn the other numbers into targets;

@@ -61,6 +61,7 @@ For strategic deck reviews, always read `skills/swu-review/SKILL.md` first. It c
 - Run lint: `python3 -m ruff check .`
 - Run type checks: `python3 -m mypy` and `python3 -m mypy skills/swu-review/scripts`
 - Run coverage: `python3 -m coverage run -m unittest discover -s skills/swu-review/tests && python3 -m coverage report -m`
+- Skill evals (manual/scheduled, not CI): `python3 skills/swu-review/evals/run_evals.py --help`; see [`skills/swu-review/evals/README.md`](skills/swu-review/evals/README.md) and `rubric.md`.
 - CI: `.github/workflows/` runs the tests, lint, types, docs links and an optional live-data job. See `docs/ci.md`.
 
 ### Notes

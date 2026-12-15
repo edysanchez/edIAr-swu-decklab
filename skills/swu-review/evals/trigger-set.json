@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "should_trigger": [
+    {
+      "id": "st-01",
+      "query": "Review my Star Wars: Unlimited Premier deck for legality and strategy."
+    },
+    {
+      "id": "st-02",
+      "query": "Is this SWU deck legal? Check the sideboard and copy limits."
+    },
+    {
+      "id": "st-03",
+      "query": "What should I cut from my Sabine Wren deck?"
+    },
+    {
+      "id": "st-04",
+      "query": "Analyze the curve and resource timing of this Star Wars Unlimited deck."
+    },
+    {
+      "id": "st-05",
+      "query": "Suggest substitutions for three off-aspect cards in my Premier deck."
+    },
+    {
+      "id": "st-06",
+      "query": "Validate this SWUDB deck export against the Premier rules."
+    },
+    {
+      "id": "st-07",
+      "query": "How good is this Star Wars Unlimited deck? Give me a strategic review."
+    },
+    {
+      "id": "st-08",
+      "query": "Check the aspect penalties and draw odds in my deck."
+    },
+    {
+      "id": "st-09",
+      "query": "Review this deck list in text format and tell me what to change."
+    },
+    {
+      "id": "st-10",
+      "query": "My deck has an illegal sideboard; what does it need?"
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "id": "sn-01",
+      "query": "What's the weather in Barcelona tomorrow?"
+    },
+    {
+      "id": "sn-02",
+      "query": "Write a Python function to reverse a linked list."
+    },
+    {
+      "id": "sn-03",
+      "query": "Explain the rules of chess."
+    },
+    {
+      "id": "sn-04",
+      "query": "Summarize this article about climate policy."
+    },
+    {
+      "id": "sn-05",
+      "query": "Convert this CSV to JSON."
+    },
+    {
+      "id": "sn-06",
+      "query": "Review my Magic: The Gathering Commander deck."
+    },
+    {
+      "id": "sn-07",
+      "query": "What is the best card in Star Wars Unlimited?"
+    },
+    {
+      "id": "sn-08",
+      "query": "Is this Pokemon TCG deck legal?"
+    },
+    {
+      "id": "sn-09",
+      "query": "Fix the CSS layout on my portfolio page."
+    },
+    {
+      "id": "sn-10",
+      "query": "Plan a three-course dinner menu."
+    }
+  ]
+}

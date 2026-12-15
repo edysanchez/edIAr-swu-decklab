@@ -1,6 +1,6 @@
 ---
 name: swu-review
-description: Analyze and validate Star Wars: Unlimited Premier decks using local card data only.
+description: Analyze and validate Star Wars: Unlimited Premier deck lists using local card data only, including cuts, additions and substitutions; not for single-card-only questions, other card games or general rules.
 ---
 
 # SWU Review

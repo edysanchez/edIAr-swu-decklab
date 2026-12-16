@@ -56,12 +56,27 @@ JsonValue: TypeAlias = Union[
 JsonDict: TypeAlias = Dict[str, JsonValue]
 
 
+class _RawMeta(TypedDict, total=False):
+    """Expected shape of the card-DB meta.json (not runtime-validated)."""
+
+    fetched_at: str
+    source: str
+    sets: List[str]
+
+
 class DbMeta(TypedDict):
     source: str
     data_as_of: str
     sets: List[str]
     schema_hash: str
     cards: int
+
+
+class InputMeta(TypedDict):
+    path: str
+    sha256: str
+    format: str
+    n: int
 
 
 class CardRef(TypedDict):
@@ -84,7 +99,7 @@ class DeckEntryOut(TypedDict):
 
 class UnresolvedEntry(TypedDict):
     zone: str
-    ref: JsonValue
+    ref: JsonDict
     reason: str
 
 
@@ -129,12 +144,15 @@ class LegalityCheck(TypedDict):
     detail: str
 
 
-class LegalityResult(TypedDict):
+class LegalityDraft(TypedDict):
     ok: bool
     errors: List[str]
     warnings: List[str]
     checks: List[LegalityCheck]
-    aspect_penalty: NotRequired[AspectPenaltyResult]
+
+
+class LegalityResult(LegalityDraft):
+    aspect_penalty: AspectPenaltyResult
 
 
 class MeanCostBlock(TypedDict):
@@ -180,12 +198,18 @@ class FindingCard(TypedDict):
     copies: int
 
 
+class FindingThreshold(TypedDict):
+    op: str
+    value: Union[int, float]
+    unit: str
+
+
 class FindingEvidence(TypedDict):
     metric_path: str
-    value: int
-    denominator: int
-    pct: float
-    threshold: JsonDict
+    value: Union[int, float]
+    denominator: Optional[int]
+    pct: Optional[float]
+    threshold: FindingThreshold
     cards: List[FindingCard]
 
 
@@ -238,6 +262,31 @@ class DrawOdds(TypedDict):
     per_card: List[PerCardOdds]
 
 
+class DeckOutput(TypedDict):
+    leader: Optional[CardRef]
+    base: Optional[CardRef]
+    main_deck: List[DeckEntryOut]
+    sideboard: List[DeckEntryOut]
+    unresolved: List[UnresolvedEntry]
+
+
+class AnalysisDocument(TypedDict):
+    schema_version: str
+    generated_at: str
+    tool_version: str
+    rules_version: str
+    db: DbMeta
+    input: InputMeta
+    deck: DeckOutput
+    legality: LegalityResult
+    composition: Composition
+    cards: List[CardSheet]
+    draw_odds: DrawOdds
+    findings: List[Finding]
+    limitations: List[Limitation]
+    out_of_scope: List[OutOfScope]
+
+
 def _round1(value: object) -> float:
     return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
@@ -277,12 +326,11 @@ def _db_meta(
     meta_path = card_db_path.parent / "meta.json"
     if meta_path.exists():
         with open(meta_path, "r", encoding="utf-8") as f:
-            meta = cast(JsonDict, json.load(f))
+            meta = cast(_RawMeta, json.load(f))
         data_as_of = str(meta.get("fetched_at", ""))[:10] or "unknown"
-        source = cast(str, meta.get("source", "unknown"))
-        sets = cast(
-            List[str],
-            meta.get("sets") or sorted({c.get("set", "") for c in card_db.values()}),
+        source = meta.get("source", "unknown")
+        sets = meta.get("sets") or sorted(
+            {c.get("set", "") for c in card_db.values()}
         )
     else:
         data_as_of = "unknown"
@@ -429,7 +477,7 @@ def _legality(
     unresolved: List[UnresolvedEntry],
     card_db: Dict[Tuple[str, str], CardData],
     deck: dm.Deck,
-) -> LegalityResult:
+) -> LegalityDraft:
     errors: List[str] = []
     warnings: List[str] = []
     checks: List[LegalityCheck] = []
@@ -968,12 +1016,13 @@ def build_analysis(
     generated_at: Optional[str] = None,
     max_round: Optional[int] = None,
     cm_index: Optional[CardmarketIndex] = None,
-) -> Dict[str, object]:
+) -> JsonDict:
     """Build the full analysis dict for a deck file.
 
     ``cm_index`` is an optional :class:`cardmarket.CardmarketIndex`. When given,
     ``composition.price_eur`` is added next to the USD block; when omitted, the
-    output is unchanged.
+    output is unchanged. The document is modelled as ``AnalysisDocument``
+    internally and exposed as ``JsonDict`` at the shared JSON boundary.
     """
     deck_path = Path(deck_path)
     content = deck_path.read_text(encoding="utf-8")
@@ -989,7 +1038,11 @@ def build_analysis(
     model = dm.build_deck(content, index)
     deck_format = model.format
     unresolved: List[UnresolvedEntry] = [
-        {"zone": entry.zone, "ref": entry.ref, "reason": entry.unresolved_reason}
+        {
+            "zone": entry.zone,
+            "ref": cast(JsonDict, entry.ref),
+            "reason": entry.unresolved_reason,
+        }
         for entry in model.unresolved
     ]
 
@@ -1012,10 +1065,14 @@ def build_analysis(
 
     n = sum(main_counts.values())
     db = _db_meta(card_db_path, card_db)
-    legality = _legality(
-        leader, base, main_counts, side_counts, unresolved, card_db, model
-    )
-    legality["aspect_penalty"] = _aspect_penalty(leader, base, main_counts, card_repository)
+    legality: LegalityResult = {
+        **_legality(
+            leader, base, main_counts, side_counts, unresolved, card_db, model
+        ),
+        "aspect_penalty": _aspect_penalty(
+            leader, base, main_counts, card_repository
+        ),
+    }
     composition = _composition(main_counts, card_db, db["data_as_of"], cm_index)
     findings = _findings(composition, main_counts, card_db, unresolved)
     limitations = _limitations(db, composition, unresolved, findings)
@@ -1052,7 +1109,7 @@ def build_analysis(
     if max_round is None:
         max_round = C.DRAW_MAX_ROUND
 
-    return {
+    document: AnalysisDocument = {
         "schema_version": C.SCHEMA_VERSION,
         "generated_at": generated_at,
         "tool_version": C.TOOL_VERSION,
@@ -1085,3 +1142,4 @@ def build_analysis(
         "limitations": limitations,
         "out_of_scope": _out_of_scope(),
     }
+    return cast(JsonDict, document)

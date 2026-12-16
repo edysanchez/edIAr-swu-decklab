@@ -25,15 +25,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
+
+if TYPE_CHECKING:
+    from json_types import JsonDict, JsonValue
 
 EVALS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = EVALS_DIR.parent
 REPO_ROOT = SKILL_DIR.parents[1]
-sys.path.insert(0, str(SKILL_DIR / "scripts"))
-
-from json_types import JsonDict, JsonValue  # noqa: E402
-
 EVALS_MANIFEST = EVALS_DIR / "evals.json"
 TRIGGER_SET = EVALS_DIR / "trigger-set.json"
 DEFAULT_RUNS_DIR = EVALS_DIR / "runs"
@@ -186,6 +185,25 @@ class Metrics(TypedDict):
     token_cost: TokenCostMetrics
 
 
+class VerdictTemplate(TypedDict):
+    blind: bool
+    iterations: list[JsonDict]
+
+
+class ResultsDocument(TypedDict):
+    run_id: str
+    model: str
+    temperature: str
+    commit: str
+    date: str
+    blind: bool
+    runs_per_prompt: int
+    prompts: list[str]
+    conditions: list[str]
+    runs: list[RunMeta]
+    metrics: Metrics
+
+
 @dataclass(frozen=True)
 class AssertionInputs:
     summary: JsonDict | None
@@ -214,7 +232,7 @@ class TriggerContext:
 
 
 def load_json(path: Path) -> JsonValue:
-    return cast(JsonValue, json.loads(path.read_text(encoding="utf-8")))
+    return cast("JsonValue", json.loads(path.read_text(encoding="utf-8")))
 
 
 def analyze_deck(deck: Path, card_db: Path) -> JsonDict:
@@ -237,7 +255,7 @@ def analyze_deck(deck: Path, card_db: Path) -> JsonDict:
         raise RuntimeError(
             f"analysis failed for {deck}: {proc.stderr.strip()}"
         )
-    return cast(JsonDict, json.loads(proc.stdout))
+    return cast("JsonDict", json.loads(proc.stdout))
 
 
 def _parse_event(line: str) -> JsonDict | None:
@@ -249,7 +267,7 @@ def _parse_event(line: str) -> JsonDict | None:
         return None
     if not isinstance(event, dict) or "type" not in event:
         return None
-    return cast(JsonDict, event)
+    return cast("JsonDict", event)
 
 
 def _event_text(event: JsonDict) -> str | None:
@@ -374,7 +392,7 @@ def extract_summary(text: str) -> JsonDict | None:
         except json.JSONDecodeError:
             continue
         if isinstance(payload, dict):
-            return cast(JsonDict, payload)
+            return cast("JsonDict", payload)
     return None
 
 
@@ -444,7 +462,7 @@ def check_assertions(inputs: AssertionInputs) -> list[AssertionResult]:
         assert summary is not None
         summary_data = cast(Summary, summary)
         legality = summary_data["legality_ok"]
-        expected_legality = cast(JsonDict, analysis["legality"])["ok"]
+        expected_legality = cast("JsonDict", analysis["legality"])["ok"]
         results.append(
             {
                 "name": "legality_matches",
@@ -453,7 +471,7 @@ def check_assertions(inputs: AssertionInputs) -> list[AssertionResult]:
             }
         )
         deck_size = summary_data["deck_size"]
-        expected_size = cast(JsonDict, analysis["composition"])["n"]
+        expected_size = cast("JsonDict", analysis["composition"])["n"]
         results.append(
             {
                 "name": "deck_size_matches",
@@ -731,7 +749,7 @@ def summary_tuple(meta: RunMeta) -> tuple[bool, int, int] | None:
     summary = meta.get("summary")
     if not summary_valid(summary):
         return None
-    assert summary is not None
+    assert isinstance(summary, dict)
     summary_data = cast(Summary, summary)
     return (
         summary_data["legality_ok"],
@@ -912,7 +930,7 @@ def verdict_template(
     prompts: list[PromptSpec],
     runs: int,
     blind: bool,
-) -> JsonDict:
+) -> VerdictTemplate:
     empty_scores: JsonDict = {
         "strategic_accuracy": None,
         "substitution_quality": None,
@@ -935,7 +953,7 @@ def verdict_template(
                     "notes": "",
                 }
             )
-    return {"blind": blind, "iterations": cast(JsonValue, iterations)}
+    return {"blind": blind, "iterations": iterations}
 
 
 def run_command(args: argparse.Namespace) -> int:
@@ -957,7 +975,7 @@ def run_command(args: argparse.Namespace) -> int:
         print("--runs must be >= 1", file=sys.stderr)
         return 2
     card_db_path = EVALS_DIR / manifest["card_db"]
-    cards = cast(JsonDict, load_json(card_db_path))
+    cards = cast("JsonDict", load_json(card_db_path))
     blind = not args.no_blind
     run_dir.mkdir(parents=True)
     rng = random.Random()
@@ -1007,7 +1025,7 @@ def run_command(args: argparse.Namespace) -> int:
                 keys[f"{prompt['id']}:{run_index}"] = mapping
     verdict_path = run_dir / "verdict.json"
     verdict = load_json(verdict_path) if verdict_path.is_file() else None
-    results = {
+    results: ResultsDocument = {
         "run_id": run_id,
         "model": args.model or "default",
         "temperature": args.temperature or "agent-default",
@@ -1174,11 +1192,11 @@ def aggregate_command(args: argparse.Namespace) -> int:
     if not results_path.is_file():
         print(f"missing {results_path}", file=sys.stderr)
         return 2
-    results = cast(JsonDict, load_json(results_path))
+    results = cast(ResultsDocument, load_json(results_path))
     verdict_path = run_dir / "verdict.json"
     verdict = load_json(verdict_path) if verdict_path.is_file() else None
-    runs = cast(list[RunMeta], results.get("runs", []))
-    results["metrics"] = cast(JsonValue, compute_metrics(runs, verdict))
+    runs = results.get("runs", [])
+    results["metrics"] = compute_metrics(runs, verdict)
     results_path.write_text(
         json.dumps(results, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

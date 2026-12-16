@@ -21,7 +21,17 @@ from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import (
+    Dict,
+    List,
+    NotRequired,
+    Optional,
+    Tuple,
+    TypeAlias,
+    TypedDict,
+    Union,
+    cast,
+)
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -30,6 +40,7 @@ import constants as C
 import deck_model as dm
 import swu_cards as sc
 from card_resolver import CardIndex, Resolved
+from cardmarket import CardmarketIndex, PriceDeck
 from draw_odds import p_at_least_one
 from domain.services.aspect_penalty_service import AspectPenaltyResult, AspectPenaltyService
 from infrastructure.card_db_repository import CardDBRepository
@@ -39,16 +50,252 @@ from infrastructure.card_repository import CardData, CardRepository
 ZONE_ORDER = {"leader": 0, "base": 1, "main": 2}
 TYPE_ORDER = {"Unit": 0, "Event": 1, "Upgrade": 2}
 
+JsonValue: TypeAlias = Union[
+    None, bool, int, float, str, List["JsonValue"], Dict[str, "JsonValue"]
+]
+JsonDict: TypeAlias = Dict[str, JsonValue]
 
-def _round1(value: Any) -> float:
+
+class _RawMeta(TypedDict, total=False):
+    """Expected shape of the card-DB meta.json (not runtime-validated)."""
+
+    fetched_at: str
+    source: str
+    sets: List[str]
+
+
+class DbMeta(TypedDict):
+    source: str
+    data_as_of: str
+    sets: List[str]
+    schema_hash: str
+    cards: int
+
+
+class InputMeta(TypedDict):
+    path: str
+    sha256: str
+    format: str
+    n: int
+
+
+class CardRef(TypedDict):
+    identity: str
+    name: str
+    subtitle: str
+    set: str
+    number: str
+    code: str
+    count: int
+    resolved_by: str
+
+
+class DeckEntryOut(TypedDict):
+    identity: str
+    name: str
+    subtitle: str
+    copies: int
+
+
+class UnresolvedEntry(TypedDict):
+    zone: str
+    ref: JsonDict
+    reason: str
+
+
+class CardFlags(TypedDict):
+    off_aspect: bool
+    no_price: bool
+    unresolved_text: bool
+
+
+class CardSheet(TypedDict):
+    identity: str
+    name: str
+    subtitle: str
+    set: str
+    number: str
+    code: str
+    copies: int
+    zone: str
+    type: str
+    cost: Optional[int]
+    power: Optional[int]
+    hp: Optional[int]
+    upgrade_power: Optional[int]
+    upgrade_hp: Optional[int]
+    arenas: List[str]
+    aspects: List[str]
+    traits: List[str]
+    keywords: List[str]
+    unique: bool
+    rarity: str
+    text: Optional[str]
+    text_status: str
+    derived_tags: List[str]
+    epic_action: Optional[str]
+    double_sided: bool
+    flags: CardFlags
+
+
+class LegalityCheck(TypedDict):
+    id: str
+    ok: bool
+    detail: str
+
+
+class LegalityDraft(TypedDict):
+    ok: bool
+    errors: List[str]
+    warnings: List[str]
+    checks: List[LegalityCheck]
+
+
+class LegalityResult(LegalityDraft):
+    aspect_penalty: AspectPenaltyResult
+
+
+class MeanCostBlock(TypedDict):
+    value: float
+    denominator: int
+
+
+class ArenasBlock(TypedDict):
+    ground: int
+    space: int
+    both: int
+    unit_slots: int
+    ground_pct: float
+    space_pct: float
+
+
+class PriceBlock(TypedDict):
+    currency: str
+    total: float
+    priced_slots: int
+    coverage_pct: float
+    source: str
+    snapshot: str
+
+
+class Composition(TypedDict):
+    n: int
+    curve: Dict[str, int]
+    curve_pct: Dict[str, float]
+    mean_cost: MeanCostBlock
+    types: Dict[str, int]
+    type_pct: Dict[str, float]
+    arenas: ArenasBlock
+    distinct: int
+    unique_slots: int
+    price: PriceBlock
+    no_cost_slots: int
+    price_eur: NotRequired[PriceDeck]
+
+
+class FindingCard(TypedDict):
+    identity: str
+    copies: int
+
+
+class FindingThreshold(TypedDict):
+    op: str
+    value: Union[int, float]
+    unit: str
+
+
+class FindingEvidence(TypedDict):
+    metric_path: str
+    value: Union[int, float]
+    denominator: Optional[int]
+    pct: Optional[float]
+    threshold: FindingThreshold
+    cards: List[FindingCard]
+
+
+class FindingSource(TypedDict):
+    kind: str
+    registry: str
+    version: str
+
+
+class Finding(TypedDict):
+    id: str
+    severity: str
+    category: str
+    statement: str
+    evidence: FindingEvidence
+    source: FindingSource
+
+
+class Limitation(TypedDict):
+    id: str
+    category: str
+    impact: str
+    statement: str
+    affects: List[str]
+    detail: str
+    mitigation: str
+
+
+class OutOfScope(TypedDict):
+    id: str
+    statement: str
+
+
+class PerCardOdds(TypedDict):
+    identity: str
+    name: str
+    copies: int
+    p: List[float]
+    expected_copies: List[float]
+
+
+class DrawOdds(TypedDict):
+    model: str
+    assumptions: List[str]
+    n: int
+    hand: int
+    draw_per_regroup: int
+    mulligan: bool
+    rounds: List[int]
+    per_card: List[PerCardOdds]
+
+
+class DeckOutput(TypedDict):
+    leader: Optional[CardRef]
+    base: Optional[CardRef]
+    main_deck: List[DeckEntryOut]
+    sideboard: List[DeckEntryOut]
+    unresolved: List[UnresolvedEntry]
+
+
+class AnalysisDocument(TypedDict):
+    schema_version: str
+    generated_at: str
+    tool_version: str
+    rules_version: str
+    db: DbMeta
+    input: InputMeta
+    deck: DeckOutput
+    legality: LegalityResult
+    composition: Composition
+    cards: List[CardSheet]
+    draw_odds: DrawOdds
+    findings: List[Finding]
+    limitations: List[Limitation]
+    out_of_scope: List[OutOfScope]
+
+
+def _round1(value: object) -> float:
     return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
-def _round2(value: Any) -> float:
+def _round2(value: object) -> float:
     return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
-def _to_int(value: Any) -> Optional[int]:
+def _to_int(value: object) -> Optional[int]:
     if value is None or value == "":
         return None
     try:
@@ -75,14 +322,16 @@ def _code(card: CardData) -> str:
 def _db_meta(
     card_db_path: Path,
     card_db: Dict[Tuple[str, str], CardData],
-) -> Dict[str, Any]:
+) -> DbMeta:
     meta_path = card_db_path.parent / "meta.json"
     if meta_path.exists():
         with open(meta_path, "r", encoding="utf-8") as f:
-            meta = json.load(f)
+            meta = cast(_RawMeta, json.load(f))
         data_as_of = str(meta.get("fetched_at", ""))[:10] or "unknown"
         source = meta.get("source", "unknown")
-        sets = meta.get("sets") or sorted({c.get("set", "") for c in card_db.values()})
+        sets = meta.get("sets") or sorted(
+            {c.get("set", "") for c in card_db.values()}
+        )
     else:
         data_as_of = "unknown"
         source = "unknown"
@@ -106,7 +355,7 @@ def _db_meta(
 def _card_ref(
     resolved: Optional[Resolved],
     count: int = 1,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[CardRef]:
     if resolved is None:
         return None
     key, card = resolved.key, resolved.card
@@ -126,7 +375,7 @@ def _deck_entry(
     key: Tuple[str, str],
     card: CardData,
     copies: int,
-) -> Dict[str, Any]:
+) -> DeckEntryOut:
     return {
         "identity": _identity(key),
         "name": key[0],
@@ -141,7 +390,7 @@ def _sheet(
     zone: str,
     copies: int,
     provided_aspects: "Counter[str]",
-) -> Dict[str, Any]:
+) -> CardSheet:
     text = card.get("frontText")
     text = None if text is None else str(text)
 
@@ -225,13 +474,13 @@ def _legality(
     base: Optional[Resolved],
     main_counts: "Counter[Tuple[str, str]]",
     side_counts: "Counter[Tuple[str, str]]",
-    unresolved: List[Dict[str, Any]],
+    unresolved: List[UnresolvedEntry],
     card_db: Dict[Tuple[str, str], CardData],
     deck: dm.Deck,
-) -> Dict[str, Any]:
+) -> LegalityDraft:
     errors: List[str] = []
     warnings: List[str] = []
-    checks: List[Dict[str, Any]] = []
+    checks: List[LegalityCheck] = []
 
     def check(check_id: str, ok: bool, detail: str) -> None:
         checks.append({"id": check_id, "ok": ok, "detail": detail})
@@ -383,8 +632,8 @@ def _composition(
     main_counts: "Counter[Tuple[str, str]]",
     card_db: Dict[Tuple[str, str], CardData],
     data_as_of: str,
-    cm_index: Optional[Any] = None,
-) -> Dict[str, Any]:
+    cm_index: Optional[CardmarketIndex] = None,
+) -> Composition:
     n = sum(main_counts.values())
     curve: Counter[int] = Counter()
     no_cost = 0
@@ -441,7 +690,7 @@ def _composition(
             total_usd += value * copies
             priced += copies
 
-    composition = {
+    composition: Composition = {
         "n": n,
         "curve": {str(cost): curve[cost] for cost in sorted(curve)},
         "curve_pct": {
@@ -487,18 +736,18 @@ def _composition(
 
 
 def _findings(
-    composition: Dict[str, Any],
+    composition: Composition,
     main_counts: "Counter[Tuple[str, str]]",
     card_db: Dict[Tuple[str, str], CardData],
-    unresolved: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    findings: List[Dict[str, Any]] = []
+    unresolved: List[UnresolvedEntry],
+) -> List[Finding]:
+    findings: List[Finding] = []
     if unresolved or composition["n"] == 0:
         return findings
 
     arenas = composition["arenas"]
     if arenas["unit_slots"] > 0 and arenas["space_pct"] < 15.0:
-        space_cards = [
+        space_cards: List[FindingCard] = [
             {"identity": _identity(key), "copies": copies}
             for key, copies in sorted(main_counts.items())
             if "Space" in (card_db[key].get("arenas") or [])
@@ -529,7 +778,7 @@ def _findings(
 
     price = composition["price"]
     if price["coverage_pct"] < 100.0:
-        unpriced = [
+        unpriced: List[FindingCard] = [
             {"identity": _identity(key), "copies": copies}
             for key, copies in sorted(main_counts.items())
             if card_db[key].get("marketPriceUsd") in (None, "", "0", "0.00")
@@ -561,13 +810,13 @@ def _findings(
 
 
 def _limitations(
-    db: Dict[str, Any],
-    composition: Dict[str, Any],
-    unresolved: List[Dict[str, Any]],
-    findings: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
+    db: DbMeta,
+    composition: Composition,
+    unresolved: List[UnresolvedEntry],
+    findings: List[Finding],
+) -> List[Limitation]:
     price = composition["price"]
-    items: List[Dict[str, Any]] = [
+    items: List[Limitation] = [
         {
             "id": "data-snapshot",
             "category": "data",
@@ -706,7 +955,7 @@ def _limitations(
     return items
 
 
-def _out_of_scope() -> List[Dict[str, str]]:
+def _out_of_scope() -> List[OutOfScope]:
     return [
         {"id": "meta", "statement": "Meta share, staple density and archetype data."},
         {"id": "matchups", "statement": "Matchup win rates and sideboard plans."},
@@ -723,9 +972,9 @@ def _draw_odds(
     card_db: Dict[Tuple[str, str], CardData],
     n: int,
     max_round: int,
-) -> Dict[str, Any]:
+) -> DrawOdds:
     rounds = list(range(0, max_round + 1))
-    per_card: List[Dict[str, Any]] = []
+    per_card: List[PerCardOdds] = []
     for key, copies in sorted(main_counts.items()):
         probabilities: List[float] = []
         expected: List[float] = []
@@ -766,13 +1015,14 @@ def build_analysis(
     card_db_path: Optional[str | Path] = None,
     generated_at: Optional[str] = None,
     max_round: Optional[int] = None,
-    cm_index: Optional[Any] = None,
-) -> Dict[str, Any]:
+    cm_index: Optional[CardmarketIndex] = None,
+) -> JsonDict:
     """Build the full analysis dict for a deck file.
 
     ``cm_index`` is an optional :class:`cardmarket.CardmarketIndex`. When given,
     ``composition.price_eur`` is added next to the USD block; when omitted, the
-    output is unchanged.
+    output is unchanged. The document is modelled as ``AnalysisDocument``
+    internally and exposed as ``JsonDict`` at the shared JSON boundary.
     """
     deck_path = Path(deck_path)
     content = deck_path.read_text(encoding="utf-8")
@@ -787,8 +1037,12 @@ def build_analysis(
 
     model = dm.build_deck(content, index)
     deck_format = model.format
-    unresolved: List[Dict[str, Any]] = [
-        {"zone": entry.zone, "ref": entry.ref, "reason": entry.unresolved_reason}
+    unresolved: List[UnresolvedEntry] = [
+        {
+            "zone": entry.zone,
+            "ref": cast(JsonDict, entry.ref),
+            "reason": entry.unresolved_reason,
+        }
         for entry in model.unresolved
     ]
 
@@ -811,10 +1065,14 @@ def build_analysis(
 
     n = sum(main_counts.values())
     db = _db_meta(card_db_path, card_db)
-    legality = _legality(
-        leader, base, main_counts, side_counts, unresolved, card_db, model
-    )
-    legality["aspect_penalty"] = _aspect_penalty(leader, base, main_counts, card_repository)
+    legality: LegalityResult = {
+        **_legality(
+            leader, base, main_counts, side_counts, unresolved, card_db, model
+        ),
+        "aspect_penalty": _aspect_penalty(
+            leader, base, main_counts, card_repository
+        ),
+    }
     composition = _composition(main_counts, card_db, db["data_as_of"], cm_index)
     findings = _findings(composition, main_counts, card_db, unresolved)
     limitations = _limitations(db, composition, unresolved, findings)
@@ -825,7 +1083,7 @@ def build_analysis(
     if base:
         provided_aspects.update(base.card.get("aspects") or [])
 
-    cards: List[Dict[str, Any]] = []
+    cards: List[CardSheet] = []
     if leader and leader_entry:
         cards.append(_sheet(
             leader.key, leader.card, "leader",
@@ -851,7 +1109,7 @@ def build_analysis(
     if max_round is None:
         max_round = C.DRAW_MAX_ROUND
 
-    return {
+    document: AnalysisDocument = {
         "schema_version": C.SCHEMA_VERSION,
         "generated_at": generated_at,
         "tool_version": C.TOOL_VERSION,
@@ -884,3 +1142,4 @@ def build_analysis(
         "limitations": limitations,
         "out_of_scope": _out_of_scope(),
     }
+    return cast(JsonDict, document)

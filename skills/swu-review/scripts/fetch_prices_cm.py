@@ -20,7 +20,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -28,11 +28,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import constants as C
 import swu_cards as sc
+from json_types import JsonDict
 
 USER_AGENT = "edIAr-swu-decklab/0.1"
 
 
-def fetch_json(url: str) -> Dict[str, Any]:
+def fetch_json(url: str) -> JsonDict:
     """Download and decode one JSON document."""
     print(f"Fetching {url}...", file=sys.stderr)
     request = Request(url, headers={"User-Agent": USER_AGENT})
@@ -40,10 +41,10 @@ def fetch_json(url: str) -> Dict[str, Any]:
         data = json.loads(response.read().decode("utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"unexpected JSON payload from {url}")
-    return data
+    return cast(JsonDict, data)
 
 
-def fetch_prices(cache_dir: Optional[str | Path] = None) -> Dict[str, Any]:
+def fetch_prices(cache_dir: Optional[str | Path] = None) -> JsonDict:
     """Download both Cardmarket files and return a summary dict."""
     cache_dir = (
         Path(cache_dir)
@@ -56,9 +57,11 @@ def fetch_prices(cache_dir: Optional[str | Path] = None) -> Dict[str, Any]:
     catalog = fetch_json(catalog_url)
     prices = fetch_json(prices_url)
 
-    if not isinstance(catalog.get("products"), list):
+    products = catalog.get("products")
+    if not isinstance(products, list):
         raise ValueError(f"unexpected catalog payload from {catalog_url}")
-    if not isinstance(prices.get("priceGuides"), list):
+    price_guides = prices.get("priceGuides")
+    if not isinstance(price_guides, list):
         raise ValueError(f"unexpected price guide payload from {prices_url}")
 
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -68,10 +71,10 @@ def fetch_prices(cache_dir: Optional[str | Path] = None) -> Dict[str, Any]:
     prices_path.write_text(json.dumps(prices, ensure_ascii=False), encoding="utf-8")
 
     snapshot = str(prices.get("createdAt", ""))[:10] or "unknown"
-    summary = {
+    summary: JsonDict = {
         "cache_dir": str(cache_dir),
-        "products": len(catalog["products"]),
-        "quotes": len(prices["priceGuides"]),
+        "products": len(products),
+        "quotes": len(price_guides),
         "catalog_snapshot": str(catalog.get("createdAt", ""))[:10] or "unknown",
         "price_snapshot": snapshot,
         "fetched_at": datetime.now().isoformat(timespec="seconds"),

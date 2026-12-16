@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from collections import Counter
 from decimal import Decimal
-from typing import Any, Dict, Tuple
+from typing import Dict, TypedDict, Tuple
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -20,7 +20,24 @@ from card_resolver import CardIndex
 from validate_deck import calculate_aspect_penalty
 
 
-def analyze_deck(deck_path: str | Path, verbose: bool = True) -> Dict[str, Any]:
+class AnalyzeSummary(TypedDict):
+    n: int
+    curve: Dict[int, int]
+    mean_cost: float
+    types: Dict[str, int]
+    ground: int
+    space: int
+    unit_slots: int
+    distinct: int
+    unique_slots: int
+    total_penalty: int
+    max_penalty: int
+    total_usd: float
+    priced: int
+    coverage: float
+
+
+def analyze_deck(deck_path: str | Path, verbose: bool = True) -> AnalyzeSummary:
     try:
         card_db = sc.load_swu_cards()
     except FileNotFoundError as e:

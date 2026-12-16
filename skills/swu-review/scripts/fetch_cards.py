@@ -11,11 +11,12 @@ import json
 import sys
 from pathlib import Path
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Dict, List, Optional, cast
 from urllib.request import urlopen, Request
 from urllib.error import URLError, HTTPError
 
 from constants import CARD_DB_PATH
+from json_types import JsonDict
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -26,7 +27,7 @@ PREMIER_SETS = ["JTL", "LOF", "IBH", "SEC", "LAW", "ASH", "HMW"]
 API_BASE = "https://api.swu-db.com"
 
 
-def fetch_set(set_code: str) -> Optional[Dict[str, Any]]:
+def fetch_set(set_code: str) -> Optional[JsonDict]:
     """Fetch a set from swu-db API."""
     url = f"{API_BASE}/cards/{set_code}"
     print(f"Fetching {url}...", file=sys.stderr)
@@ -38,7 +39,7 @@ def fetch_set(set_code: str) -> Optional[Dict[str, Any]]:
         if not isinstance(data, dict):
             print(f"Error fetching {set_code}: unexpected JSON payload", file=sys.stderr)
             return None
-        return data
+        return cast(JsonDict, data)
     except HTTPError as e:
         print(f"Error fetching {set_code}: {e}", file=sys.stderr)
         return None
@@ -47,7 +48,7 @@ def fetch_set(set_code: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def normalize_cards(all_cards_data: Dict[str, Any]) -> Dict[str, CardData]:
+def normalize_cards(all_cards_data: Dict[str, JsonDict]) -> Dict[str, CardData]:
     """
     Normalize cards: only VariantType == 'Normal', exclude tokens.
     Deduplicate by name + subtitle.
@@ -58,9 +59,9 @@ def normalize_cards(all_cards_data: Dict[str, Any]) -> Dict[str, CardData]:
         if not data or 'data' not in data:
             continue
         
-        for row in data['data']:
+        for row in cast(List[JsonDict], data['data']):
             # Exclude tokens
-            card_type = row.get('Type', '')
+            card_type = cast(str, row.get('Type', ''))
             if card_type.startswith('Token') or 'Token' in card_type:
                 continue
             
@@ -68,8 +69,8 @@ def normalize_cards(all_cards_data: Dict[str, Any]) -> Dict[str, CardData]:
             if row.get('VariantType') != 'Normal':
                 continue
             
-            name = row.get('Name', '')
-            subtitle = row.get('Subtitle', '') or ''
+            name = cast(str, row.get('Name', ''))
+            subtitle = cast(str, row.get('Subtitle', '') or '')
             key = f"{name}|{subtitle}" if subtitle else name
             
             cards[key] = normalize_card_data({
@@ -109,7 +110,7 @@ def main() -> None:
     swu_db_dir.mkdir(parents=True, exist_ok=True)
     
     print("Fetching Premier sets from swu-db...", file=sys.stderr)
-    all_data = {}
+    all_data: Dict[str, JsonDict] = {}
     
     for set_code in PREMIER_SETS:
         data = fetch_set(set_code)
@@ -119,7 +120,8 @@ def main() -> None:
             set_file = Path(CARD_DB_PATH).parent / f"{set_code}.json"
             with open(set_file, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False)
-            print(f"  Saved {set_file} ({len(data.get('data', []))} rows)", file=sys.stderr)
+            rows = cast(List[object], data.get('data', []))
+            print(f"  Saved {set_file} ({len(rows)} rows)", file=sys.stderr)
     
     print("\nNormalizing cards...", file=sys.stderr)
     cards = normalize_cards(all_data)

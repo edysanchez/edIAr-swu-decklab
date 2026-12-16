@@ -9,12 +9,13 @@ provides name+subtitle identity lookups.
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
+from typing import Dict, List, Optional, Tuple, TypedDict, cast
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from infrastructure.card_normalizer import normalize_card_data  # noqa: E402
 from infrastructure.card_repository import CardData, Identity  # noqa: E402
+from json_types import JsonDict, JsonValue  # noqa: E402
 
 
 class DeckEntry(TypedDict, total=False):
@@ -96,7 +97,7 @@ def card_identity_key(name: str, subtitle: str = "") -> Tuple[str, str]:
     return (name.strip(), (subtitle or "").strip())
 
 
-def parse_deck_swu_json(deck_data: Dict[str, Any]) -> ParsedDeck:
+def parse_deck_swu_json(deck_data: JsonDict) -> ParsedDeck:
     """
     Parse SWUDB JSON format.
     Returns dict with leader, base, deck, sideboard (all as identity keys).
@@ -112,8 +113,8 @@ def parse_deck_swu_json(deck_data: Dict[str, Any]) -> ParsedDeck:
     if "leader" in deck_data and deck_data["leader"]:
         leader = deck_data["leader"]
         if isinstance(leader, dict):
-            leader_id = leader.get("id", "")
-            count = leader.get("count", 1)
+            leader_data = leader
+            leader_id = cast(str, leader_data.get("id", ""))
             # Parse SET_NUMBER format
             if "_" in leader_id:
                 set_code, num = leader_id.split("_", 1)
@@ -123,16 +124,18 @@ def parse_deck_swu_json(deck_data: Dict[str, Any]) -> ParsedDeck:
     if "base" in deck_data and deck_data["base"]:
         base = deck_data["base"]
         if isinstance(base, dict):
-            base_id = base.get("id", "")
+            base_data = base
+            base_id = cast(str, base_data.get("id", ""))
             if "_" in base_id:
                 set_code, num = base_id.split("_", 1)
                 result["base"] = {"set": set_code, "number": num, "id": base_id}
     
     # Deck
-    for card in deck_data.get("deck", []):
+    for card in cast(List[JsonValue], deck_data.get("deck", [])):
         if isinstance(card, dict):
-            card_id = card.get("id", "")
-            count = card.get("count", 1)
+            card_data = card
+            card_id = cast(str, card_data.get("id", ""))
+            count = cast(int, card_data.get("count", 1))
             if "_" in card_id:
                 set_code, num = card_id.split("_", 1)
                 result["deck"].append({
@@ -143,10 +146,11 @@ def parse_deck_swu_json(deck_data: Dict[str, Any]) -> ParsedDeck:
                 })
     
     # Sideboard
-    for card in deck_data.get("sideboard", []):
+    for card in cast(List[JsonValue], deck_data.get("sideboard", [])):
         if isinstance(card, dict):
-            card_id = card.get("id", "")
-            count = card.get("count", 1)
+            card_data = card
+            card_id = cast(str, card_data.get("id", ""))
+            count = cast(int, card_data.get("count", 1))
             if "_" in card_id:
                 set_code, num = card_id.split("_", 1)
                 result["sideboard"].append({

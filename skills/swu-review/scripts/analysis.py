@@ -27,7 +27,6 @@ from typing import (
     NotRequired,
     Optional,
     Tuple,
-    TypeAlias,
     TypedDict,
     Union,
     cast,
@@ -45,15 +44,11 @@ from draw_odds import p_at_least_one
 from domain.services.aspect_penalty_service import AspectPenaltyResult, AspectPenaltyService
 from infrastructure.card_db_repository import CardDBRepository
 from infrastructure.card_repository import CardData, CardRepository
+from json_types import JsonDict
 
 
 ZONE_ORDER = {"leader": 0, "base": 1, "main": 2}
 TYPE_ORDER = {"Unit": 0, "Event": 1, "Upgrade": 2}
-
-JsonValue: TypeAlias = Union[
-    None, bool, int, float, str, List["JsonValue"], Dict[str, "JsonValue"]
-]
-JsonDict: TypeAlias = Dict[str, JsonValue]
 
 
 class _RawMeta(TypedDict, total=False):

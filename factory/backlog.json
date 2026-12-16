@@ -42,7 +42,7 @@
     {
       "id": "typing-render-report",
       "title": "Remove explicit Any from render_report.py",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,
@@ -56,7 +56,7 @@
       ],
       "oracle": [],
       "source": "council 2026-11-25 cleanup-first (local working note)",
-      "notes": "Keep the report output byte-identical for the fixtures. JsonValue/JsonDict live in analysis.py for now; import them type-only or decide on a shared module in this item."
+      "notes": "Report output byte-identity verified for the Poggle fixture; JsonValue/JsonDict now live in json_types.py, shared by analysis.py and render_report.py."
     },
     {
       "id": "typing-clis-fetchers",
@@ -75,7 +75,7 @@
       ],
       "oracle": [],
       "source": "council 2026-11-25 cleanup-first (local working note)",
-      "notes": "This is likely two small PRs: fetchers, then CLIs."
+      "notes": "This is likely two small PRs: fetchers, then CLIs. JsonValue/JsonDict are shared in json_types.py."
     },
     {
       "id": "enable-disallow-any-explicit",

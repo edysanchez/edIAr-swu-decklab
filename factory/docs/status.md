@@ -4,8 +4,8 @@
 this page.
 
 - Last updated: 2026-12-16.
-- Verified commit: `96af385` (`main`).
-- Last validation: main CI on `96af385`; local `factory check` **9/9** with
+- Verified commit: `1737324` (`main`).
+- Last validation: main CI on `1737324`; local `factory check` **9/9** with
   `.[dev]` installed and no waiver on 2026-12-16.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -33,6 +33,7 @@ this page.
 | #36 `factory/skill-description` | merged | Narrow the trigger description; trigger-5 20/20, `sn-07` excluded |
 | #38 `factory/typing-resolver-cardmarket` | merged | Remove explicit Any from resolver and Cardmarket; 126 product tests |
 | #40 `factory/typing-analysis` | merged | Remove explicit Any from analysis.py; root `AnalysisDocument`/`JsonDict` boundary |
+| #42 `factory/typing-render-report` | merged | Remove explicit Any from render_report.py; shared `json_types.py` |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
@@ -42,7 +43,8 @@ this page.
 | `skill-description` | done | Narrow the `SKILL.md` trigger description (deck context kept) |
 | `typing-resolver-cardmarket` | done | Remove explicit Any from resolver and Cardmarket |
 | `typing-analysis` | done | Remove explicit Any from `analysis.py`; typed root contract |
-| `typing-render-report` | ready, next (T1) | Remove explicit Any from `render_report.py` (17 Any) |
+| `typing-render-report` | done | Remove explicit Any from `render_report.py`; shared `json_types.py` |
+| `typing-clis-fetchers` | ready, next (T1) | Remove explicit Any from six CLIs/fetchers (15 Any) |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Counts
@@ -50,7 +52,7 @@ this page.
 | Ref | Factory tests | Product tests |
 |---|---:|---:|
 | `main` | 238 | 126 |
-| #40 (merged) | 238 | 126 |
+| #42 (merged) | 238 | 126 |
 
 ## Oracle
 
@@ -62,10 +64,11 @@ this page.
 
 ## Next
 
-1. Continue the typing cleanup block (T1, WIP=1): `typing-render-report`
-   (17 Any) → `typing-clis-fetchers` (15 Any across six files) →
+1. Continue the typing cleanup block (T1, WIP=1): `typing-clis-fetchers`
+   (15 Any across six files, reusing shared `json_types.py`) →
    `enable-disallow-any-explicit` (includes `deck_model.py`, 9 Any).
-   `typing-resolver-cardmarket` and `typing-analysis` are done.
+   `typing-resolver-cardmarket`, `typing-analysis` and
+   `typing-render-report` are done.
 2. `legality-policy` (T3) remains the next product item.
 3. Formalize SF-4: classify `SKILL.md`/frontmatter changes as T2 and record the
    eval evidence rule in the vocabulary and PR template.

@@ -78,6 +78,82 @@
       "notes": "This is likely two small PRs: fetchers, then CLIs. JsonValue/JsonDict are shared in json_types.py."
     },
     {
+      "id": "typing-evals-runner",
+      "title": "Remove explicit Any from evals/run_evals.py",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": "shareable",
+      "scope": "Type skills/swu-review/evals/run_evals.py in place (40 explicit Any, 7 strict mypy errors) against the shared json_types.JsonValue/JsonDict model and stable TypedDicts; add it to mypy coverage. Do not change eval behavior or output format.",
+      "acceptance": [
+        "Zero explicit Any in skills/swu-review/evals/run_evals.py",
+        "Strict mypy passes on evals/run_evals.py and all current core/scripts paths",
+        "all tests OK; no new blocker or important defect",
+        "No behaviour change"
+      ],
+      "oracle": [],
+      "source": "typing-clis-fetchers council, 2026-12-16; tooling audit",
+      "notes": "Needed so mypy can cover every tracked Python file and so enable-disallow-any-explicit can claim zero Any in skills/swu-review. Manual eval runner; no CI gate added."
+    },
+    {
+      "id": "typing-product-tests",
+      "title": "Type skills/swu-review/tests under strict mypy",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Resolve the 336 strict mypy errors in skills/swu-review/tests (15 files: 143 no-untyped-def, 116 no-untyped-call and related typing gaps; zero explicit Any) by adding annotations, typed fixtures/helpers and narrow casts without changing test behavior, coverage or assertions.",
+      "acceptance": [
+        "mypy --strict passes on skills/swu-review/tests",
+        "all 126 product tests OK with no behavior or coverage changes",
+        "zero explicit Any introduced in tests",
+        "no new blocker or important defect"
+      ],
+      "oracle": [],
+      "source": "typing-clis-fetchers council, 2026-12-16; tooling audit",
+      "notes": "Exposed by the all-code mypy audit. Needed before mypy-all-code can enable strict mypy on the whole repo; split from typing-factory-tests."
+    },
+    {
+      "id": "typing-factory-tests",
+      "title": "Type factory/tests under strict mypy",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Resolve the 23 strict mypy errors in factory/tests (4 files; type-arg and related typing gaps; zero explicit Any) with annotations and typed helpers without changing test behavior, assertions or coverage.",
+      "acceptance": [
+        "mypy --strict passes on factory/tests",
+        "all 238 factory tests OK with no behavior or coverage changes",
+        "zero explicit Any introduced in tests",
+        "no new blocker or important defect"
+      ],
+      "oracle": [],
+      "source": "typing-clis-fetchers council, 2026-12-16; tooling audit",
+      "notes": "Exposed by the all-code mypy audit; split from typing-product-tests."
+    },
+    {
+      "id": "mypy-all-code",
+      "title": "Make mypy check every tracked Python file",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Configure mypy so the default invocation checks every tracked Python file under skills/ and factory/ (excluding only generated/data directories), align CI and factory check to one global mypy command instead of path-limited steps, and add a drift-guard test that fails if a tracked .py file is not covered.",
+      "acceptance": [
+        "the default mypy target covers every tracked .py file; no source or test directory is excluded",
+        "CI and factory check run the same global mypy invocation; path-limited mypy steps are removed or aligned",
+        "a drift-guard test compares tracked .py files with mypy coverage and fails on a new uncovered file",
+        "factory check is 9/9 with .[dev], and the full product and factory suites pass"
+      ],
+      "oracle": [],
+      "source": "tooling audit and user policy 2026-12-16: tools that review code must review all code",
+      "notes": "Blocked until typing-evals-runner, typing-product-tests, typing-factory-tests and enable-disallow-any-explicit are done; do not start earlier. Any per-module mypy override for tests is a human decision and must be documented."
+    },
+    {
       "id": "enable-disallow-any-explicit",
       "title": "Enable disallow_any_explicit",
       "status": "ready",
@@ -94,7 +170,64 @@
       ],
       "oracle": [],
       "source": "council 2026-11-25 cleanup-first (local working note)",
-      "notes": "This closes the typing half of the cleanup gate. The small ruff pass is a separate decision."
+      "notes": "This closes the typing half of the cleanup gate. Depends on typing-evals-runner: evals/run_evals.py has 40 Any and is outside the current mypy scripts path. The small ruff pass is a separate decision."
+    },
+    {
+      "id": "analyze-deck-standalone",
+      "title": "Make analyze_deck.py runnable standalone",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Fix analyze_deck.py standalone import setup: running python3 skills/swu-review/scripts/analyze_deck.py from a clean cwd currently raises ModuleNotFoundError: infrastructure because only the script directory is added to sys.path. Add the skill root path like validate_deck.py/swu_analyze.py and a subprocess regression test.",
+      "acceptance": [
+        "python3 skills/swu-review/scripts/analyze_deck.py <fixture> works from the repo root and a temporary cwd using a synthetic card DB",
+        "a regression test covers the standalone invocation without network or card text",
+        "all tests OK and library return output is unchanged",
+        "factory check is 9/9 and the full factory suite passes"
+      ],
+      "oracle": [],
+      "source": "typing-clis-fetchers council, 2026-12-16",
+      "notes": "Pre-existing bug, separate from the type-only typing items. Use a synthetic fixture/card DB so the test needs no network or card text."
+    },
+    {
+      "id": "council-quick-review",
+      "title": "Evaluate a quick council review for code changes",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Evaluate and, if accepted, document a lightweight council review for code changes: four read-only parallel lenses (architect, operator, quality/factual-risk, product/scope), diff plus acceptance only, one concise pass with findings by severity and verdict, delta-only re-review after fixes, and no network or mutating commands during review. Decide whether it is always required for code items and how T0/docs are handled.",
+      "acceptance": [
+        "a decision is recorded on whether quick council review is required for code items",
+        "if accepted, the playbook/AGENTS/docs describe lenses, read-only bounds, quick output format and delta re-review",
+        "no CI gate is added without a human decision",
+        "factory check is 9/9 and local links pass"
+      ],
+      "oracle": [],
+      "source": "council quick-review pilots and user request, 2026-12-16",
+      "notes": "Advisory process item; human decides. Reviewers must not run fetch scripts or mutate the repo: during typing-clis-fetchers a reviewer ran fetch_cards.py --help and refreshed gitignored data/swudb through the symlink."
+    },
+    {
+      "id": "fetch-payload-validation",
+      "title": "Validate fetched card and deck payload shapes at runtime",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T2",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Add explicit runtime validation and clear errors for malformed swu-db card payloads and SWUDB deck JSON currently handled with unchecked casts in fetch_cards.py normalize_cards and swu_cards.py parse_deck_swu_json. Preserve behavior for valid payloads and test malformed payloads.",
+      "acceptance": [
+        "malformed fetched card rows and SWUDB JSON produce clear validation errors instead of relying on unchecked casts or AttributeError",
+        "valid fixtures and all current outputs are unchanged",
+        "tests cover malformed payloads",
+        "all tests OK and factory check is 9/9"
+      ],
+      "oracle": [],
+      "source": "typing-clis-fetchers council, 2026-12-16",
+      "notes": "Behavior-changing hardening; do not mix with type-only items. Tier/priority are proposals for human intake approval."
     },
     {
       "id": "legality-parity",

@@ -4,8 +4,8 @@
 this page.
 
 - Last updated: 2026-12-16.
-- Verified commit: `1737324` (`main`).
-- Last validation: main CI on `1737324`; local `factory check` **9/9** with
+- Verified commit: `6f72b46` (`main`).
+- Last validation: main CI on `6f72b46`; local `factory check` **9/9** with
   `.[dev]` installed and no waiver on 2026-12-16.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -34,6 +34,8 @@ this page.
 | #38 `factory/typing-resolver-cardmarket` | merged | Remove explicit Any from resolver and Cardmarket; 126 product tests |
 | #40 `factory/typing-analysis` | merged | Remove explicit Any from analysis.py; root `AnalysisDocument`/`JsonDict` boundary |
 | #42 `factory/typing-render-report` | merged | Remove explicit Any from render_report.py; shared `json_types.py` |
+| #43 `docs/typing-render-report-closeout` | merged | Close `typing-render-report` |
+| #44 `factory/typing-clis-fetchers` | open, review | Remove explicit Any from six CLIs/fetchers; quick council 4/4 Ready |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
@@ -44,15 +46,27 @@ this page.
 | `typing-resolver-cardmarket` | done | Remove explicit Any from resolver and Cardmarket |
 | `typing-analysis` | done | Remove explicit Any from `analysis.py`; typed root contract |
 | `typing-render-report` | done | Remove explicit Any from `render_report.py`; shared `json_types.py` |
-| `typing-clis-fetchers` | ready, next (T1) | Remove explicit Any from six CLIs/fetchers (15 Any) |
+| `typing-clis-fetchers` | review (#44), next (T1) | Remove explicit Any from six CLIs/fetchers (15 Any) |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
+
+## Queued follow-ups (2026-12-16 intake)
+
+| Item | Priority / tier | Scope |
+|---|---|---|
+| `typing-evals-runner` | next, T1 | Type `skills/swu-review/evals/run_evals.py` (40 Any, 7 strict errors) |
+| `typing-product-tests` | next, T1 | Type `skills/swu-review/tests` (336 strict mypy errors) |
+| `typing-factory-tests` | next, T1 | Type `factory/tests` (23 strict mypy errors) |
+| `mypy-all-code` | later, T1 | Make mypy cover every tracked `.py`; align CI/factory check; add drift guard (blocked on typing items) |
+| `analyze-deck-standalone` | next, T1 | Fix `analyze_deck.py` standalone `sys.path` bug and add a test |
+| `council-quick-review` | later, T1 | Evaluate/document quick council review for code changes |
+| `fetch-payload-validation` | later, T2 | Runtime validation for malformed fetched card/deck payloads |
 
 ## Counts
 
 | Ref | Factory tests | Product tests |
 |---|---:|---:|
 | `main` | 238 | 126 |
-| #42 (merged) | 238 | 126 |
+| #43 (merged) | 238 | 126 |
 
 ## Oracle
 
@@ -64,21 +78,23 @@ this page.
 
 ## Next
 
-1. Continue the typing cleanup block (T1, WIP=1): `typing-clis-fetchers`
-   (15 Any across six files, reusing shared `json_types.py`) →
-   `enable-disallow-any-explicit` (includes `deck_model.py`, 9 Any).
-   `typing-resolver-cardmarket`, `typing-analysis` and
-   `typing-render-report` are done.
-2. `legality-policy` (T3) remains the next product item.
-3. Formalize SF-4: classify `SKILL.md`/frontmatter changes as T2 and record the
+1. Review and merge PR #44 (`typing-clis-fetchers`, T1).
+2. Continue the typing cleanup sequence: `typing-evals-runner` →
+   `enable-disallow-any-explicit` (includes `deck_model.py`, 9 Any) →
+   `typing-product-tests` → `typing-factory-tests` → `mypy-all-code`
+   (blocked until the typing items are done). Also next: `analyze-deck-standalone`.
+3. `legality-policy` (T3) remains the next product item.
+4. `council-quick-review` (later, T1) evaluates always-on quick council review;
+   `fetch-payload-validation` (later, T2) handles malformed payload validation.
+5. Formalize SF-4: classify `SKILL.md`/frontmatter changes as T2 and record the
    eval evidence rule in the vocabulary and PR template.
-4. Single-card factual lookup and advice remain out of scope for now; when
+6. Single-card factual lookup and advice remain out of scope for now; when
    supported, a future item widens the description and revisits the trigger set.
-5. Open `factory-evals` only if the skill pilot is useful; do not queue both
+7. Open `factory-evals` only if the skill pilot is useful; do not queue both
    eval items now.
-6. Deferred until after the evals: publish the advisory comment only when the
+8. Deferred until after the evals: publish the advisory comment only when the
    ratchet fails (`factory-quality-publish`), and the Ruff cleanup if wanted.
-7. `suspension-fail-closed` remains blocked on a T3 oracle case.
+9. `suspension-fail-closed` remains blocked on a T3 oracle case.
 
 ## Not in the status
 

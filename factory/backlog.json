@@ -23,7 +23,7 @@
     {
       "id": "typing-analysis",
       "title": "Remove explicit Any from analysis.py",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,
@@ -37,7 +37,7 @@
       ],
       "oracle": [],
       "source": "council 2026-11-25 cleanup-first (local working note)",
-      "notes": "analysis.py is 1003 lines. Type first; the responsibility split is a later item."
+      "notes": "Typed in place (886 → 1145 lines); the responsibility split remains a later item."
     },
     {
       "id": "typing-render-report",
@@ -56,7 +56,7 @@
       ],
       "oracle": [],
       "source": "council 2026-11-25 cleanup-first (local working note)",
-      "notes": "Keep the report output byte-identical for the fixtures."
+      "notes": "Keep the report output byte-identical for the fixtures. JsonValue/JsonDict live in analysis.py for now; import them type-only or decide on a shared module in this item."
     },
     {
       "id": "typing-clis-fetchers",

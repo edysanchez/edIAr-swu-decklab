@@ -11,27 +11,48 @@ Usage (library)::
     markdown = render_report(analysis_dict)
 """
 
+from __future__ import annotations
+
 from collections import Counter
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import TYPE_CHECKING, Iterable, List, Optional, Sequence, cast
+
+if TYPE_CHECKING:
+    from analysis import JsonDict, JsonValue
 
 
-def _fmt(value: Any, places: Optional[int] = None) -> str:
+def _object(value: JsonValue) -> JsonDict:
+    return cast("JsonDict", value or {})
+
+
+def _objects(value: JsonValue) -> List[JsonDict]:
+    return cast("List[JsonDict]", value or [])
+
+
+def _values(value: JsonValue) -> List[JsonValue]:
+    return cast("List[JsonValue]", value or [])
+
+
+def _strings(value: JsonValue) -> List[str]:
+    return cast(List[str], value or [])
+
+
+def _fmt(value: JsonValue, places: Optional[int] = None) -> str:
     if value is None:
         return "—"
     if places is not None:
-        return f"{value:.{places}f}"
+        return f"{cast(float, value):.{places}f}"
     return str(value)
 
 
-def _pct(value: Any) -> str:
-    return "—" if value is None else f"{value:.1f}%"
+def _pct(value: JsonValue) -> str:
+    return "—" if value is None else f"{cast(float, value):.1f}%"
 
 
-def _escape(text: Any) -> str:
+def _escape(text: JsonValue) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def _table(headers: List[str], rows: Iterable[Sequence[Any]]) -> str:
+def _table(headers: List[str], rows: Iterable[Sequence[JsonValue]]) -> str:
     lines = [
         "| " + " | ".join(headers) + " |",
         "|" + "|".join("---" for _ in headers) + "|",
@@ -41,8 +62,8 @@ def _table(headers: List[str], rows: Iterable[Sequence[Any]]) -> str:
     return "\n".join(lines)
 
 
-def _data_health(analysis: Dict[str, Any]) -> str:
-    limitations = analysis.get("limitations") or []
+def _data_health(analysis: JsonDict) -> str:
+    limitations = _objects(analysis.get("limitations"))
     counts = Counter(item.get("impact", "info") for item in limitations)
     blocking = [item for item in limitations if item.get("impact") == "blocking"]
     degraded = [item for item in limitations if item.get("impact") == "degraded"]
@@ -56,7 +77,9 @@ def _data_health(analysis: Dict[str, Any]) -> str:
         f"{counts.get('info', 0)} info",
     ]
     if blocking:
-        ids = ", ".join(item.get("id", "?") for item in blocking)
+        ids = ", ".join(
+            cast(str, item.get("id", "?")) for item in blocking
+        )
         parts.append(f"blocking ids: {ids}")
 
     return (
@@ -66,17 +89,18 @@ def _data_health(analysis: Dict[str, Any]) -> str:
     )
 
 
-def _title(analysis: Dict[str, Any]) -> str:
-    deck = analysis.get("deck") or {}
+def _title(analysis: JsonDict) -> str:
+    deck = _object(analysis.get("deck"))
     leader = deck.get("leader")
-    leader_name = leader["name"] if leader else "unknown leader"
+    leader_name = cast(str, _object(leader)["name"]) if leader else "unknown leader"
     lines = [f"# SWU Review — {leader_name}", ""]
 
     base = deck.get("base")
     if base:
-        base_text = base["name"]
-        if base.get("subtitle"):
-            base_text += f" — {base['subtitle']}"
+        base_data = _object(base)
+        base_text = cast(str, base_data["name"])
+        if base_data.get("subtitle"):
+            base_text += f" — {cast(str, base_data['subtitle'])}"
         lines.append(f"**Leader:** {leader_name}  ")
         lines.append(f"**Base:** {base_text}")
     else:
@@ -85,9 +109,9 @@ def _title(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _provenance(analysis: Dict[str, Any]) -> str:
-    db = analysis.get("db") or {}
-    source = analysis.get("input") or {}
+def _provenance(analysis: JsonDict) -> str:
+    db = _object(analysis.get("db"))
+    source = _object(analysis.get("input"))
     lines = ["## Provenance", ""]
     rows = [
         ("Generated at", analysis.get("generated_at")),
@@ -99,7 +123,7 @@ def _provenance(analysis: Dict[str, Any]) -> str:
         ("Input format", source.get("format")),
         ("Card DB source", db.get("source")),
         ("Card DB snapshot", db.get("data_as_of")),
-        ("Card DB sets", ", ".join(db.get("sets") or [])),
+        ("Card DB sets", ", ".join(_strings(db.get("sets")))),
         ("Card DB cards", db.get("cards")),
         ("Card DB schema hash", db.get("schema_hash")),
     ]
@@ -108,8 +132,8 @@ def _provenance(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _legality(analysis: Dict[str, Any]) -> str:
-    legality = analysis.get("legality") or {}
+def _legality(analysis: JsonDict) -> str:
+    legality = _object(analysis.get("legality"))
     lines = ["## Legality", ""]
     if legality.get("ok"):
         lines.append("**Result:** legal according to the local rules version.")
@@ -117,7 +141,7 @@ def _legality(analysis: Dict[str, Any]) -> str:
         lines.append("**Result:** illegal. The errors below block the deck.")
     lines.append("")
 
-    errors = legality.get("errors") or []
+    errors = _strings(legality.get("errors"))
     if errors:
         lines.append("### Errors")
         lines.append("")
@@ -125,7 +149,7 @@ def _legality(analysis: Dict[str, Any]) -> str:
             lines.append(f"- {error}")
         lines.append("")
 
-    warnings = legality.get("warnings") or []
+    warnings = _strings(legality.get("warnings"))
     if warnings:
         lines.append("### Warnings")
         lines.append("")
@@ -133,7 +157,7 @@ def _legality(analysis: Dict[str, Any]) -> str:
             lines.append(f"- {warning}")
         lines.append("")
 
-    checks = legality.get("checks") or []
+    checks = _objects(legality.get("checks"))
     if checks:
         lines.append("### Checks")
         lines.append("")
@@ -150,16 +174,19 @@ def _legality(analysis: Dict[str, Any]) -> str:
         ))
         lines.append("")
 
-    penalty = legality.get("aspect_penalty") or {}
-    per_card = penalty.get("per_card") or []
-    n = (analysis.get("composition") or {}).get("n") or 0
-    total = penalty.get("total", 0)
-    affected = penalty.get("affected_slots")
-    if affected is None:
-        affected = sum(item.get("copies", 0) for item in per_card)
-    total_per_slot = penalty.get("total_per_slot")
-    if total_per_slot is None:
+    penalty = _object(legality.get("aspect_penalty"))
+    per_card = _objects(penalty.get("per_card"))
+    n = cast(int, _object(analysis.get("composition")).get("n") or 0)
+    total = cast(float, penalty.get("total", 0))
+    affected_value = penalty.get("affected_slots")
+    if affected_value is None:
+        affected_value = sum(cast(int, item.get("copies", 0)) for item in per_card)
+    affected = cast(int, affected_value)
+    total_per_slot_value = penalty.get("total_per_slot")
+    if total_per_slot_value is None:
         total_per_slot = round(total / n, 2) if n else 0.0
+    else:
+        total_per_slot = cast(float, total_per_slot_value)
     affected_pct = (affected / n * 100) if n else 0.0
 
     lines.append("### Aspect penalty")
@@ -179,7 +206,7 @@ def _legality(analysis: Dict[str, Any]) -> str:
                     _escape(item.get("identity", "")),
                     item.get("copies"),
                     item.get("penalty"),
-                    ", ".join(item.get("missing_aspects") or []) or "—",
+                    ", ".join(_strings(item.get("missing_aspects"))) or "—",
                 )
                 for item in per_card
             ],
@@ -188,12 +215,12 @@ def _legality(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _composition(analysis: Dict[str, Any]) -> str:
-    comp = analysis.get("composition") or {}
-    arenas = comp.get("arenas") or {}
-    price = comp.get("price") or {}
-    price_eur = comp.get("price_eur") or {}
-    mean = comp.get("mean_cost") or {}
+def _composition(analysis: JsonDict) -> str:
+    comp = _object(analysis.get("composition"))
+    arenas = _object(comp.get("arenas"))
+    price = _object(comp.get("price"))
+    price_eur = _object(comp.get("price_eur"))
+    mean = _object(comp.get("mean_cost"))
 
     rows = [
         ("Main deck", comp.get("n")),
@@ -241,8 +268,8 @@ def _composition(analysis: Dict[str, Any]) -> str:
     ))
     lines.append("")
 
-    curve = comp.get("curve") or {}
-    curve_pct = comp.get("curve_pct") or {}
+    curve = _object(comp.get("curve"))
+    curve_pct = _object(comp.get("curve_pct"))
     if curve:
         lines.append("### Cost curve")
         lines.append("")
@@ -255,8 +282,8 @@ def _composition(analysis: Dict[str, Any]) -> str:
         ))
         lines.append("")
 
-    types = comp.get("types") or {}
-    type_pct = comp.get("type_pct") or {}
+    types = _object(comp.get("types"))
+    type_pct = _object(comp.get("type_pct"))
     if types:
         lines.append("### Types")
         lines.append("")
@@ -272,7 +299,7 @@ def _composition(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _card_sheet(card: Dict[str, Any]) -> str:
+def _card_sheet(card: JsonDict) -> str:
     name = card.get("name", "Unknown")
     subtitle = card.get("subtitle") or ""
     heading = f"#### {name}" + (f" — {subtitle}" if subtitle else "")
@@ -285,10 +312,10 @@ def _card_sheet(card: Dict[str, Any]) -> str:
         ("Cost", _fmt(card.get("cost"))),
         ("Power", _fmt(card.get("power"))),
         ("HP", _fmt(card.get("hp"))),
-        ("Arenas", ", ".join(card.get("arenas") or []) or "—"),
-        ("Aspects", ", ".join(card.get("aspects") or []) or "—"),
-        ("Traits", ", ".join(card.get("traits") or []) or "—"),
-        ("Keywords", ", ".join(card.get("keywords") or []) or "—"),
+        ("Arenas", ", ".join(_strings(card.get("arenas"))) or "—"),
+        ("Aspects", ", ".join(_strings(card.get("aspects"))) or "—"),
+        ("Traits", ", ".join(_strings(card.get("traits"))) or "—"),
+        ("Keywords", ", ".join(_strings(card.get("keywords"))) or "—"),
         ("Rarity", _fmt(card.get("rarity"))),
         ("Unique", "yes" if card.get("unique") else "no"),
     ]
@@ -304,7 +331,7 @@ def _card_sheet(card: Dict[str, Any]) -> str:
         lines.append("> " + str(text).replace("\n", "\n> "))
     lines.append("")
 
-    flags = card.get("flags") or {}
+    flags = _object(card.get("flags"))
     notes = []
     if flags.get("off_aspect"):
         notes.append("off-aspect")
@@ -316,15 +343,15 @@ def _card_sheet(card: Dict[str, Any]) -> str:
         lines.append(f"**Flags:** {', '.join(notes)}")
         lines.append("")
 
-    tags = card.get("derived_tags") or []
+    tags = _strings(card.get("derived_tags"))
     if tags:
         lines.append(f"**Derived tags:** {', '.join(tags)}")
         lines.append("")
     return "\n".join(lines)
 
 
-def _cards(analysis: Dict[str, Any]) -> str:
-    cards = analysis.get("cards") or []
+def _cards(analysis: JsonDict) -> str:
+    cards = _objects(analysis.get("cards"))
     lines = ["## Card sheets", ""]
     if not cards:
         lines.append("No card sheets available.")
@@ -334,7 +361,7 @@ def _cards(analysis: Dict[str, Any]) -> str:
     zones = {"leader": "Leader", "base": "Base", "main": "Main deck"}
     current = None
     for card in cards:
-        zone = card.get("zone", "main")
+        zone = cast(str, card.get("zone", "main"))
         if zone != current:
             current = zone
             lines.append(f"### {zones.get(zone, zone.title())}")
@@ -343,10 +370,10 @@ def _cards(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _draw_odds(analysis: Dict[str, Any]) -> str:
-    odds = analysis.get("draw_odds") or {}
-    rounds = odds.get("rounds") or []
-    per_card = odds.get("per_card") or []
+def _draw_odds(analysis: JsonDict) -> str:
+    odds = _object(analysis.get("draw_odds"))
+    rounds = _values(odds.get("rounds"))
+    per_card = _objects(odds.get("per_card"))
 
     lines = ["## Draw odds", ""]
     lines.append(
@@ -357,7 +384,7 @@ def _draw_odds(analysis: Dict[str, Any]) -> str:
     )
     lines.append("")
 
-    assumptions = odds.get("assumptions") or []
+    assumptions = _strings(odds.get("assumptions"))
     if assumptions:
         lines.append("### Assumptions")
         lines.append("")
@@ -369,9 +396,9 @@ def _draw_odds(analysis: Dict[str, Any]) -> str:
         lines.append("### Probability of seeing at least one copy")
         lines.append("")
         headers = ["Card", "Copies"] + [f"R{round_number}" for round_number in rounds]
-        rows = []
+        rows: List[List[JsonValue]] = []
         for card in per_card:
-            probabilities = card.get("p") or []
+            probabilities = _values(card.get("p"))
             rows.append(
                 [_escape(card.get("name", "")), card.get("copies")]
                 + [_pct(value) for value in probabilities]
@@ -383,7 +410,7 @@ def _draw_odds(analysis: Dict[str, Any]) -> str:
         lines.append("")
         rows = []
         for card in per_card:
-            expected = card.get("expected_copies") or []
+            expected = _values(card.get("expected_copies"))
             rows.append(
                 [_escape(card.get("name", "")), card.get("copies")]
                 + [_fmt(value, 2) for value in expected]
@@ -393,8 +420,8 @@ def _draw_odds(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _findings(analysis: Dict[str, Any]) -> str:
-    findings = analysis.get("findings") or []
+def _findings(analysis: JsonDict) -> str:
+    findings = _objects(analysis.get("findings"))
     lines = ["## Findings", ""]
     if not findings:
         lines.append("No finding crossed a documented threshold.")
@@ -402,11 +429,12 @@ def _findings(analysis: Dict[str, Any]) -> str:
         return "\n".join(lines)
 
     for finding in findings:
-        evidence = finding.get("evidence") or {}
-        threshold = evidence.get("threshold") or {}
+        evidence = _object(finding.get("evidence"))
+        threshold = _object(evidence.get("threshold"))
+        source = _object(finding.get("source"))
         lines.append(f"### `{finding.get('id')}` ({finding.get('severity')})")
         lines.append("")
-        lines.append(finding.get("statement", ""))
+        lines.append(cast(str, finding.get("statement", "")))
         lines.append("")
         lines.append(_table(
             ["Field", "Value"],
@@ -421,13 +449,13 @@ def _findings(analysis: Dict[str, Any]) -> str:
                     f"{threshold.get('op')} {threshold.get('value')} "
                     f"({threshold.get('unit')})",
                 ),
-                ("Registry", (finding.get("source") or {}).get("registry")),
-                ("Registry version", (finding.get("source") or {}).get("version")),
+                ("Registry", source.get("registry")),
+                ("Registry version", source.get("version")),
             ],
         ))
         lines.append("")
 
-        cards = evidence.get("cards") or []
+        cards = _objects(evidence.get("cards"))
         if cards:
             lines.append(_table(
                 ["Card", "Copies"],
@@ -440,8 +468,8 @@ def _findings(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _limitations(analysis: Dict[str, Any]) -> str:
-    limitations = analysis.get("limitations") or []
+def _limitations(analysis: JsonDict) -> str:
+    limitations = _objects(analysis.get("limitations"))
     lines = ["## Limitations", ""]
     if not limitations:
         lines.append("No relevant limitation.")
@@ -463,7 +491,7 @@ def _limitations(analysis: Dict[str, Any]) -> str:
     lines.append("")
 
     for item in limitations:
-        affects = item.get("affects") or []
+        affects = _strings(item.get("affects"))
         detail = item.get("detail") or ""
         mitigation = item.get("mitigation") or ""
         if not (affects or detail or mitigation):
@@ -479,8 +507,8 @@ def _limitations(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _out_of_scope(analysis: Dict[str, Any]) -> str:
-    items = analysis.get("out_of_scope") or []
+def _out_of_scope(analysis: JsonDict) -> str:
+    items = _objects(analysis.get("out_of_scope"))
     lines = ["## Out of scope", ""]
     if not items:
         lines.append("No explicit exclusions recorded.")
@@ -497,7 +525,7 @@ def _out_of_scope(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_report(analysis: Dict[str, Any]) -> str:
+def render_report(analysis: JsonDict) -> str:
     """Render an analysis dict as Markdown. Does not mutate the input."""
     blocks = [
         _title(analysis),

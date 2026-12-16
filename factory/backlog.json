@@ -61,7 +61,7 @@
     {
       "id": "typing-clis-fetchers",
       "title": "Remove explicit Any from the remaining CLIs and fetchers",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,

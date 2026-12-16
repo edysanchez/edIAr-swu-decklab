@@ -79,12 +79,15 @@ class CardIndex:
 
         if "key" in data:
             raw_key = data["key"]
-            if not isinstance(raw_key, (list, tuple)):
+            if (
+                not isinstance(raw_key, (list, tuple))
+                or len(raw_key) not in {1, 2}
+            ):
                 raise UnresolvedCard(
                     ref, "key must be a one- or two-element list of strings"
                 )
             parts = [part for part in raw_key if isinstance(part, str)]
-            if len(raw_key) not in {1, 2} or len(parts) != len(raw_key):
+            if len(parts) != len(raw_key):
                 raise UnresolvedCard(
                     ref, "key must be a one- or two-element list of strings"
                 )

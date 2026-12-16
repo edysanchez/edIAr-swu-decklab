@@ -34,7 +34,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple, TypedDict, cast
+from typing import Dict, List, Optional, Set, SupportsFloat, Tuple, TypedDict, cast
 
 import constants as C
 import swu_cards as sc
@@ -63,26 +63,34 @@ class PriceDeck(TypedDict):
     basis: str
 
 
-class _Product(TypedDict, total=False):
+class RawProduct(TypedDict, total=False):
+    """Expected shape of a catalog product row (not runtime-validated)."""
+
     idProduct: int
     name: str
     idExpansion: int
     idMetacard: int
 
 
-class _Catalog(TypedDict, total=False):
-    products: Sequence[_Product]
+class RawCatalog(TypedDict, total=False):
+    """Expected shape of the Cardmarket catalog JSON (not runtime-validated)."""
+
+    products: Sequence[RawProduct]
 
 
-class _PriceRow(TypedDict, total=False):
+class RawPriceRow(TypedDict, total=False):
+    """Expected shape of a price guide row (not runtime-validated)."""
+
     idProduct: int
     trend: object
     low: object
 
 
-class _PriceGuide(TypedDict, total=False):
+class RawPriceGuide(TypedDict, total=False):
+    """Expected shape of the Cardmarket price JSON (not runtime-validated)."""
+
     createdAt: str
-    priceGuides: Sequence[_PriceRow]
+    priceGuides: Sequence[RawPriceRow]
 
 
 def normalize(text: object) -> str:
@@ -102,13 +110,13 @@ def _positive(value: object) -> Optional[float]:
     if value is None:
         return None
     try:
-        number = float(cast(float | int | str, value))
+        number = float(cast(SupportsFloat | str, value))
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
 
 
-def _snapshot_date(prices: Optional[_PriceGuide]) -> str:
+def _snapshot_date(prices: Optional[RawPriceGuide]) -> str:
     """Extract the ``YYYY-MM-DD`` date from a price guide ``createdAt`` field."""
     if not prices:
         return "unknown"
@@ -122,8 +130,8 @@ class CardmarketIndex:
 
     def __init__(
         self,
-        catalog: Optional[_Catalog],
-        prices: Optional[_PriceGuide],
+        catalog: Optional[RawCatalog],
+        prices: Optional[RawPriceGuide],
         set_expansions: Optional[Mapping[str, Sequence[int]]] = None,
     ) -> None:
         self.set_expansions: Dict[str, Tuple[int, ...]] = {
@@ -132,8 +140,8 @@ class CardmarketIndex:
         }
         self.snapshot = _snapshot_date(prices)
 
-        self._prices: Dict[int, _PriceRow] = {}
-        price_rows: Sequence[_PriceRow] = (
+        self._prices: Dict[int, RawPriceRow] = {}
+        price_rows: Sequence[RawPriceRow] = (
             prices.get("priceGuides") or [] if prices else []
         )
         for row in price_rows:
@@ -147,7 +155,7 @@ class CardmarketIndex:
         self._by_name: Dict[Tuple[str, str], Set[int]] = {}
         self._by_base_prefix: Dict[Tuple[str, str], Set[int]] = {}
 
-        products: Sequence[_Product] = (
+        products: Sequence[RawProduct] = (
             catalog.get("products") or [] if catalog else []
         )
         for product in products:
@@ -268,8 +276,8 @@ def load_index(cache_dir: Optional[str | Path] = None) -> Optional[CardmarketInd
         return None
 
     with open(catalog_path, "r", encoding="utf-8") as f:
-        catalog = json.load(f)
+        catalog = cast(RawCatalog, json.load(f))
     with open(prices_path, "r", encoding="utf-8") as f:
-        prices = json.load(f)
+        prices = cast(RawPriceGuide, json.load(f))
 
     return CardmarketIndex(catalog, prices, SET_EXPANSIONS)

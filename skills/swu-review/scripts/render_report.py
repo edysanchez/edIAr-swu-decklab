@@ -11,25 +11,22 @@ Usage (library)::
     markdown = render_report(analysis_dict)
 """
 
-from __future__ import annotations
-
 from collections import Counter
-from typing import TYPE_CHECKING, Iterable, List, Optional, Sequence, cast
+from typing import Iterable, List, Optional, Sequence, cast
 
-if TYPE_CHECKING:
-    from analysis import JsonDict, JsonValue
+from json_types import JsonDict, JsonValue
 
 
 def _object(value: JsonValue) -> JsonDict:
-    return cast("JsonDict", value or {})
+    return cast(JsonDict, value or {})
 
 
 def _objects(value: JsonValue) -> List[JsonDict]:
-    return cast("List[JsonDict]", value or [])
+    return cast(List[JsonDict], value or [])
 
 
 def _values(value: JsonValue) -> List[JsonValue]:
-    return cast("List[JsonValue]", value or [])
+    return cast(List[JsonValue], value or [])
 
 
 def _strings(value: JsonValue) -> List[str]:
@@ -77,9 +74,7 @@ def _data_health(analysis: JsonDict) -> str:
         f"{counts.get('info', 0)} info",
     ]
     if blocking:
-        ids = ", ".join(
-            cast(str, item.get("id", "?")) for item in blocking
-        )
+        ids = ", ".join(cast(str, item.get("id", "?")) for item in blocking)
         parts.append(f"blocking ids: {ids}")
 
     return (
@@ -177,7 +172,7 @@ def _legality(analysis: JsonDict) -> str:
     penalty = _object(legality.get("aspect_penalty"))
     per_card = _objects(penalty.get("per_card"))
     n = cast(int, _object(analysis.get("composition")).get("n") or 0)
-    total = cast(float, penalty.get("total", 0))
+    total = cast(int, penalty.get("total", 0))
     affected_value = penalty.get("affected_slots")
     if affected_value is None:
         affected_value = sum(cast(int, item.get("copies", 0)) for item in per_card)

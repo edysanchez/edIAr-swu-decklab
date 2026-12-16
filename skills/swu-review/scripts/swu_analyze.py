@@ -18,13 +18,14 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 from analysis import build_analysis  # noqa: E402
 from render_report import render_report  # noqa: E402
 import cardmarket  # noqa: E402
+from json_types import JsonDict  # noqa: E402
 
 STDOUT = "-"
 
@@ -80,7 +81,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _write_json(data: Dict[str, Any], target: str) -> None:
+def _write_json(data: JsonDict, target: str) -> None:
     text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     if target == STDOUT:
         sys.stdout.write(text)
@@ -88,7 +89,7 @@ def _write_json(data: Dict[str, Any], target: str) -> None:
         Path(target).write_text(text, encoding="utf-8")
 
 
-def _write_report(data: Dict[str, Any], target: str) -> None:
+def _write_report(data: JsonDict, target: str) -> None:
     text = render_report(data)
     if target == STDOUT:
         sys.stdout.write(text)

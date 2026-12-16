@@ -4,7 +4,7 @@
     {
       "id": "typing-resolver-cardmarket",
       "title": "Remove explicit Any from the resolver and Cardmarket boundary",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,
@@ -13,7 +13,7 @@
       "acceptance": [
         "Zero explicit Any in card_resolver.py and cardmarket.py",
         "Strict mypy passes on the core and scripts",
-        "84 tests OK; no new blocker or important defect",
+        "all tests OK; no new blocker or important defect",
         "No behaviour change"
       ],
       "oracle": [],
@@ -28,11 +28,11 @@
       "risk": "T1",
       "data_touch": false,
       "milestone": null,
-      "scope": "Type analysis.py (33 Any) in place with JsonValue/JsonDict and stable TypedDicts. Do not split the module in this item.",
+      "scope": "Type analysis.py (30 Any) in place with JsonValue/JsonDict and stable TypedDicts. Do not split the module in this item.",
       "acceptance": [
         "Zero explicit Any in analysis.py",
         "Strict mypy passes on the core and scripts",
-        "84 tests OK; no new blocker or important defect",
+        "all tests OK; no new blocker or important defect",
         "No behaviour change"
       ],
       "oracle": [],
@@ -51,7 +51,7 @@
       "acceptance": [
         "Zero explicit Any in render_report.py",
         "Strict mypy passes on the core and scripts",
-        "84 tests OK; no new blocker or important defect",
+        "all tests OK; no new blocker or important defect",
         "No behaviour change"
       ],
       "oracle": [],
@@ -66,11 +66,11 @@
       "risk": "T1",
       "data_touch": false,
       "milestone": null,
-      "scope": "Type analyze_deck.py, fetch_cards.py, fetch_prices_cm.py, swu_analyze.py, swu_cards.py and validate_deck.py (17 Any total).",
+      "scope": "Type analyze_deck.py, fetch_cards.py, fetch_prices_cm.py, swu_analyze.py, swu_cards.py and validate_deck.py (15 Any total).",
       "acceptance": [
         "Zero explicit Any in those six files",
         "Strict mypy passes on the core and scripts",
-        "84 tests OK; no new blocker or important defect",
+        "all tests OK; no new blocker or important defect",
         "No behaviour change"
       ],
       "oracle": [],
@@ -85,12 +85,12 @@
       "risk": "T1",
       "data_touch": false,
       "milestone": null,
-      "scope": "Set disallow_any_explicit = true in pyproject.toml and remove any remaining explicit Any in skills/swu-review.",
+      "scope": "Set disallow_any_explicit = true in pyproject.toml and remove any remaining explicit Any in skills/swu-review, including deck_model.py (9 Any).",
       "acceptance": [
         "disallow_any_explicit = true",
         "Zero explicit Any in skills/swu-review",
         "Strict mypy passes on the core and scripts",
-        "84 tests OK; 13 Poggle tests OK with data"
+        "all tests OK; 13 Poggle tests OK with data"
       ],
       "oracle": [],
       "source": "council 2026-11-25 cleanup-first (local working note)",

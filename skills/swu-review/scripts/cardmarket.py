@@ -31,9 +31,10 @@ function that touches the local cache.
 import json
 import re
 import unicodedata
+from collections.abc import Mapping, Sequence
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, SupportsFloat, Tuple, TypedDict, cast
 
 import constants as C
 import swu_cards as sc
@@ -46,7 +47,53 @@ SET_EXPANSIONS = {
 }
 
 
-def normalize(text: Any) -> str:
+class Quote(TypedDict):
+    trend: float
+    low: Optional[float]
+    id_product: int
+
+
+class PriceDeck(TypedDict):
+    currency: str
+    total: float
+    priced_slots: int
+    coverage_pct: float
+    source: str
+    snapshot: str
+    basis: str
+
+
+class RawProduct(TypedDict, total=False):
+    """Expected shape of a catalog product row (not runtime-validated)."""
+
+    idProduct: int
+    name: str
+    idExpansion: int
+    idMetacard: int
+
+
+class RawCatalog(TypedDict, total=False):
+    """Expected shape of the Cardmarket catalog JSON (not runtime-validated)."""
+
+    products: Sequence[RawProduct]
+
+
+class RawPriceRow(TypedDict, total=False):
+    """Expected shape of a price guide row (not runtime-validated)."""
+
+    idProduct: int
+    trend: object
+    low: object
+
+
+class RawPriceGuide(TypedDict, total=False):
+    """Expected shape of the Cardmarket price JSON (not runtime-validated)."""
+
+    createdAt: str
+    priceGuides: Sequence[RawPriceRow]
+
+
+def normalize(text: object) -> str:
     """Fold a card name to a comparison key.
 
     Accents are stripped, the text is lower-cased and everything that is not a
@@ -58,20 +105,22 @@ def normalize(text: Any) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", folded).split())
 
 
-def _positive(value: Any) -> Optional[float]:
+def _positive(value: object) -> Optional[float]:
     """Return ``value`` as a positive float, or ``None`` when it is not a price."""
     if value is None:
         return None
     try:
-        number = float(value)
+        number = float(cast(SupportsFloat | str, value))
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
 
 
-def _snapshot_date(prices: Any) -> str:
+def _snapshot_date(prices: Optional[RawPriceGuide]) -> str:
     """Extract the ``YYYY-MM-DD`` date from a price guide ``createdAt`` field."""
-    raw = str((prices or {}).get("createdAt") or "")
+    if not prices:
+        return "unknown"
+    raw = str(prices.get("createdAt") or "")
     match = re.match(r"^(\d{4}-\d{2}-\d{2})", raw)
     return match.group(1) if match else "unknown"
 
@@ -81,29 +130,35 @@ class CardmarketIndex:
 
     def __init__(
         self,
-        catalog: Any,
-        prices: Any,
-        set_expansions: Optional[Dict[str, Any]] = None,
+        catalog: Optional[RawCatalog],
+        prices: Optional[RawPriceGuide],
+        set_expansions: Optional[Mapping[str, Sequence[int]]] = None,
     ) -> None:
-        self.set_expansions = {
+        self.set_expansions: Dict[str, Tuple[int, ...]] = {
             set_code: tuple(exps)
             for set_code, exps in (set_expansions or SET_EXPANSIONS).items()
         }
         self.snapshot = _snapshot_date(prices)
 
-        self._prices: Dict[Any, Dict[str, Any]] = {
-            row.get("idProduct"): row
-            for row in (prices or {}).get("priceGuides") or []
-            if row.get("idProduct") is not None
-        }
+        self._prices: Dict[int, RawPriceRow] = {}
+        price_rows: Sequence[RawPriceRow] = (
+            prices.get("priceGuides") or [] if prices else []
+        )
+        for row in price_rows:
+            row_id = row.get("idProduct")
+            if row_id is not None:
+                self._prices[row_id] = row
 
         # (set, idMetacard) -> [idProduct], (set, name) -> {idMetacard},
         # (set, base name) -> {idMetacard}.
-        self._products: Dict[Tuple[str, Any], List[Any]] = {}
-        self._by_name: Dict[Tuple[str, str], Set[Any]] = {}
-        self._by_base_prefix: Dict[Tuple[str, str], Set[Any]] = {}
+        self._products: Dict[Tuple[str, int], List[int]] = {}
+        self._by_name: Dict[Tuple[str, str], Set[int]] = {}
+        self._by_base_prefix: Dict[Tuple[str, str], Set[int]] = {}
 
-        for product in (catalog or {}).get("products") or []:
+        products: Sequence[RawProduct] = (
+            catalog.get("products") or [] if catalog else []
+        )
+        for product in products:
             expansion = product.get("idExpansion")
             metacard = product.get("idMetacard")
             product_id = product.get("idProduct")
@@ -125,7 +180,7 @@ class CardmarketIndex:
         name: str,
         subtitle: str = "",
         card_type: str = "",
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Optional[Quote]:
         """Return the cheapest non-foil quote for a card identity.
 
         The result is ``{"trend", "low", "id_product"}`` or ``None`` when the
@@ -143,15 +198,19 @@ class CardmarketIndex:
         if not metacards:
             return None
 
-        best: Optional[Tuple[float, Optional[float], Any]] = None
+        best: Optional[Tuple[float, Optional[float], int]] = None
         for metacard in metacards:
             for product_id in self._products.get((set_code, metacard), []):
-                row = self._prices.get(product_id) or {}
-                trend = _positive(row.get("trend"))
+                row = self._prices.get(product_id)
+                trend = _positive(row.get("trend") if row else None)
                 if trend is None:
                     continue
                 if best is None or trend < best[0]:
-                    best = (trend, _positive(row.get("low")), product_id)
+                    best = (
+                        trend,
+                        _positive(row.get("low") if row else None),
+                        product_id,
+                    )
 
         if best is None:
             return None
@@ -161,7 +220,7 @@ class CardmarketIndex:
         self,
         main_counts: Dict[Tuple[str, str], int],
         card_db: Dict[Tuple[str, str], CardData],
-    ) -> Dict[str, Any]:
+    ) -> PriceDeck:
         """Price a main deck keyed by ``(name, subtitle)``.
 
         ``card_db`` maps the same keys to cards carrying ``set`` and ``type``.
@@ -172,12 +231,14 @@ class CardmarketIndex:
         priced = 0
 
         for key, copies in main_counts.items():
-            card = card_db.get(key) or {}
+            card = card_db.get(key)
+            card_set = card.get("set", "") if card else ""
+            card_type = card.get("type", "") if card else ""
             quote = self.quote(
-                card.get("set", ""),
+                card_set,
                 key[0],
                 key[1] if len(key) > 1 else "",
-                card.get("type", ""),
+                card_type,
             )
             if quote is None:
                 continue
@@ -215,8 +276,8 @@ def load_index(cache_dir: Optional[str | Path] = None) -> Optional[CardmarketInd
         return None
 
     with open(catalog_path, "r", encoding="utf-8") as f:
-        catalog = json.load(f)
+        catalog = cast(RawCatalog, json.load(f))
     with open(prices_path, "r", encoding="utf-8") as f:
-        prices = json.load(f)
+        prices = cast(RawPriceGuide, json.load(f))
 
     return CardmarketIndex(catalog, prices, SET_EXPANSIONS)

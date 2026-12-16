@@ -146,10 +146,73 @@ class QuoteTest(unittest.TestCase):
         idx = cardmarket.CardmarketIndex(catalog, prices, SET_EXPANSIONS)
         self.assertIsNone(idx.quote("LOF", "No Price"))
 
+    def test_invalid_and_negative_prices_are_ignored(self):
+        catalog = {
+            "products": [
+                {"idProduct": 1, "name": "Yoda, My Ally is the Force",
+                 "idExpansion": 6105, "idMetacard": 100},
+                {"idProduct": 2, "name": "Yoda, My Ally is the Force",
+                 "idExpansion": 6105, "idMetacard": 100},
+                {"idProduct": 3, "name": "Yoda, My Ally is the Force",
+                 "idExpansion": 6105, "idMetacard": 100},
+                {"idProduct": 4, "name": "Yoda, My Ally is the Force",
+                 "idExpansion": 6105, "idMetacard": 100},
+            ],
+        }
+        prices = {
+            "priceGuides": [
+                {"idProduct": 1, "trend": None, "low": 1.0},
+                {"idProduct": 2, "trend": -3, "low": "bad"},
+                {"idProduct": 3, "trend": 4.44, "low": "bad"},
+            ],
+        }
+        idx = cardmarket.CardmarketIndex(catalog, prices, SET_EXPANSIONS)
+        quote = idx.quote("LOF", "Yoda", "My Ally is the Force")
+        self.assertEqual(quote["trend"], 4.44)
+        self.assertIsNone(quote["low"])
+        self.assertEqual(quote["id_product"], 3)
+
+    def test_empty_catalog_and_price_guide_are_safe(self):
+        idx = cardmarket.CardmarketIndex(None, None)
+        self.assertEqual(idx.snapshot, "unknown")
+        self.assertIsNone(idx.quote("LOF", "Yoda", "My Ally is the Force"))
+        result = idx.price_deck(
+            {("Yoda", "My Ally is the Force"): 1},
+            {("Yoda", "My Ally is the Force"): {"set": "LOF", "type": "Unit"}},
+        )
+        self.assertEqual(result["total"], 0.0)
+        self.assertEqual(result["priced_slots"], 0)
+        self.assertEqual(result["coverage_pct"], 0.0)
+
+    def test_missing_products_and_price_rows_are_safe(self):
+        idx = cardmarket.CardmarketIndex({}, {})
+        self.assertEqual(idx.snapshot, "unknown")
+        self.assertIsNone(idx.quote("LOF", "Yoda", "My Ally is the Force"))
+
+    def test_matched_product_without_price_row_is_ignored(self):
+        catalog = {
+            "products": [
+                {"idProduct": 9, "name": "No Price", "idExpansion": 6105,
+                 "idMetacard": 900},
+            ],
+        }
+        idx = cardmarket.CardmarketIndex(catalog, {"priceGuides": []}, SET_EXPANSIONS)
+        self.assertIsNone(idx.quote("LOF", "No Price"))
+
 
 class SnapshotTest(unittest.TestCase):
     def test_snapshot_is_the_price_guide_date(self):
         self.assertEqual(index().snapshot, "2026-11-05")
+
+    def test_malformed_or_missing_created_at_is_unknown(self):
+        self.assertEqual(
+            cardmarket.CardmarketIndex(None, {"createdAt": "soon"}).snapshot,
+            "unknown",
+        )
+        self.assertEqual(
+            cardmarket.CardmarketIndex(None, {"priceGuides": []}).snapshot,
+            "unknown",
+        )
 
 
 class DeckPriceTest(unittest.TestCase):
@@ -178,6 +241,20 @@ class DeckPriceTest(unittest.TestCase):
             {
                 ("Yoda", "My Ally is the Force"): {"set": "LOF", "type": "Unit"},
                 ("Missing", ""): {"set": "LOF", "type": "Unit"},
+            },
+        )
+        self.assertEqual(result["total"], 4.44)
+        self.assertEqual(result["priced_slots"], 1)
+        self.assertEqual(result["coverage_pct"], 50.0)
+
+    def test_key_absent_from_card_db_is_unpriced(self):
+        result = index().price_deck(
+            {
+                ("Yoda", "My Ally is the Force"): 1,
+                ("Absent", ""): 1,
+            },
+            {
+                ("Yoda", "My Ally is the Force"): {"set": "LOF", "type": "Unit"},
             },
         )
         self.assertEqual(result["total"], 4.44)

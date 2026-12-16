@@ -13,7 +13,7 @@ Anything else raises :class:`UnresolvedCard`. The resolver never invents a card.
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, cast
 
 from infrastructure.card_repository import CardData
 
@@ -21,7 +21,7 @@ from infrastructure.card_repository import CardData
 class UnresolvedCard(Exception):
     """A deck reference that cannot be matched to the local card database."""
 
-    def __init__(self, ref: Any, reason: str):
+    def __init__(self, ref: object, reason: str):
         self.ref = ref
         self.reason = reason
         super().__init__(f"{reason}: {ref!r}")
@@ -34,12 +34,12 @@ class Resolved:
     resolved_by: str
 
 
-def normalize_set(value: Any) -> str:
+def normalize_set(value: object) -> str:
     """Normalise a set code to upper case."""
     return str(value or "").strip().upper()
 
 
-def normalize_number(value: Any) -> str:
+def normalize_number(value: object) -> str:
     """Normalise a card number: digits are zero-padded to three places."""
     text = str(value if value is not None else "").strip()
     if text.isdigit():
@@ -47,7 +47,7 @@ def normalize_number(value: Any) -> str:
     return text.upper()
 
 
-def parse_card_id(card_id: Any) -> Optional[Tuple[str, str]]:
+def parse_card_id(card_id: object) -> Optional[Tuple[str, str]]:
     """Parse ``SET_NUMBER`` into a normalised ``(set, number)`` pair."""
     if not isinstance(card_id, str) or "_" not in card_id:
         return None
@@ -72,38 +72,41 @@ class CardIndex:
             if set_code and number:
                 self.by_set_number[(set_code, number)] = key
 
-    def resolve(self, ref: Any) -> Resolved:
+    def resolve(self, ref: object) -> Resolved:
         if not isinstance(ref, dict):
             raise UnresolvedCard(ref, "reference is not an object")
+        data = cast(Dict[str, object], ref)
 
-        if "key" in ref:
-            raw_key = ref["key"]
+        if "key" in data:
+            raw_key = data["key"]
             if (
                 not isinstance(raw_key, (list, tuple))
                 or len(raw_key) not in {1, 2}
-                or not all(isinstance(part, str) for part in raw_key)
             ):
                 raise UnresolvedCard(
                     ref, "key must be a one- or two-element list of strings"
                 )
-            key = tuple(raw_key)
-            if len(key) == 1:
-                key = (key[0], "")
+            parts = [part for part in raw_key if isinstance(part, str)]
+            if len(parts) != len(raw_key):
+                raise UnresolvedCard(
+                    ref, "key must be a one- or two-element list of strings"
+                )
+            key = (parts[0], parts[1]) if len(parts) == 2 else (parts[0], "")
             if key in self.by_identity:
                 return Resolved(key, self.by_identity[key], "key")
             raise UnresolvedCard(ref, "identity not in card database")
 
-        name = str(ref.get("name", "")).strip() if "name" in ref else None
+        name = str(data.get("name", "")).strip() if "name" in data else None
 
-        set_code = normalize_set(ref.get("set"))
-        number = normalize_number(ref.get("number"))
+        set_code = normalize_set(data.get("set"))
+        number = normalize_number(data.get("number"))
         if set_code and number:
             set_number_key = self.by_set_number.get((set_code, number))
             if set_number_key:
                 self._check_name(ref, set_number_key, name)
                 return Resolved(set_number_key, self.by_identity[set_number_key], "set_number")
 
-        parsed = parse_card_id(ref.get("id"))
+        parsed = parse_card_id(data.get("id"))
         if parsed:
             id_key = self.by_set_number.get(parsed)
             if id_key:
@@ -111,7 +114,7 @@ class CardIndex:
                 return Resolved(id_key, self.by_identity[id_key], "id")
 
         if name is not None:
-            key = (name, str(ref.get("subtitle") or "").strip())
+            key = (name, str(data.get("subtitle") or "").strip())
             if key in self.by_identity:
                 return Resolved(key, self.by_identity[key], "identity")
 
@@ -126,7 +129,7 @@ class CardIndex:
 
     def _check_name(
         self,
-        ref: Dict[str, Any],
+        ref: object,
         key: Tuple[str, str],
         name: Optional[str],
     ) -> None:

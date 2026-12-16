@@ -81,6 +81,21 @@ class CardResolverTest(unittest.TestCase):
         self.assertEqual(resolved.key, ("Synthetic Unit 01", ""))
         self.assertEqual(resolved.resolved_by, "key")
 
+    def test_missing_explicit_key_raises(self):
+        with self.assertRaises(UnresolvedCard) as ctx:
+            self.index.resolve({"key": ["Totally Fake Card", ""]})
+        self.assertEqual(ctx.exception.reason, "identity not in card database")
+
+    def test_malformed_key_raises(self):
+        for bad_key in ([], ["Synthetic Unit 01", "", "extra"], ["Synthetic Unit 01", 1]):
+            with self.subTest(key=bad_key):
+                with self.assertRaises(UnresolvedCard) as ctx:
+                    self.index.resolve({"key": bad_key})
+                self.assertEqual(
+                    ctx.exception.reason,
+                    "key must be a one- or two-element list of strings",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

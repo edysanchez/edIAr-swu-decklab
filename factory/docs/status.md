@@ -4,8 +4,8 @@
 this page.
 
 - Last updated: 2026-12-16.
-- Verified commit: `3707bba` (`main`).
-- Last validation: main CI on `3707bba`; local `factory check` **9/9** with
+- Verified commit: `d2d51e8` (`main`).
+- Last validation: main CI on `d2d51e8`; local `factory check` **9/9** with
   `.[dev]` installed and no waiver on 2026-12-16.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -37,6 +37,7 @@ this page.
 | #43 `docs/typing-render-report-closeout` | merged | Close `typing-render-report` |
 | #44 `factory/typing-clis-fetchers` | merged | Remove explicit Any from six CLIs/fetchers; quick council 4/4 Ready |
 | #45 `docs/typing-followups-intake` | merged | Queue typing, test, mypy-all-code and process follow-ups |
+| #46 `docs/typing-clis-fetchers-closeout` | merged | Close `typing-clis-fetchers` |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
@@ -61,6 +62,8 @@ this page.
 | `analyze-deck-standalone` | next, T1 | Fix `analyze_deck.py` standalone `sys.path` bug and add a test |
 | `council-quick-review` | later, T1 | Evaluate/document quick council review for code changes |
 | `fetch-payload-validation` | later, T2 | Runtime validation for malformed fetched card/deck payloads |
+| `eval-json-validation` | later, T2 | Runtime validation for malformed eval manifest/trigger/results JSON |
+| `shared-json-types-runtime` | later, T1 | Runtime-importable shared JSON types without path side effects |
 
 ## Counts
 

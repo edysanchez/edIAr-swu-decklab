@@ -4,8 +4,8 @@
 this page.
 
 - Last updated: 2026-12-16.
-- Verified commit: `25bcce7` (`main`).
-- Last validation: main CI on `25bcce7`; local `factory check` **9/9** with
+- Verified commit: `cd79a8b` (`main`).
+- Last validation: main CI on `cd79a8b`; local `factory check` **9/9** with
   `.[dev]` installed and no waiver on 2026-12-16.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), skill-description (#36) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -28,13 +28,15 @@ this page.
 | #31 `docs/skill-evals-intake` | merged | Queue the skill-evals pilot |
 | #32 `factory/skill-evals` | merged | Skill eval pilot (F2c); trigger-3 19/20, `sn-07` near-miss |
 | #33 `docs/skill-description-intake` | merged | Queue the T2 `skill-description` follow-up |
+| #34 `docs/skill-evals-closeout` | merged | Close `skill-evals` and refine `skill-description` |
+| #36 `factory/skill-description` | merged | Narrow the trigger description; trigger-5 20/20, `sn-07` excluded |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
 | `factory-quality` | done | Per-category ratchet semantics |
 | `factory-quality-invocation` | done | `{python}`, `--check` and CI single-source |
 | `skill-evals` | done | Skill eval pilot (F2c) |
-| `skill-description` | ready, next (T2) | Narrow the `SKILL.md` trigger description (deck context kept) |
+| `skill-description` | done | Narrow the `SKILL.md` trigger description (deck context kept) |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Counts
@@ -42,7 +44,7 @@ this page.
 | Ref | Factory tests | Product tests |
 |---|---:|---:|
 | `main` | 238 | 118 |
-| #32 (merged) | 238 | 118 |
+| #36 (merged) | 238 | 118 |
 
 ## Oracle
 
@@ -54,18 +56,19 @@ this page.
 
 ## Next
 
-1. Start `skill-description` (T2) with WIP=1: narrow the `SKILL.md` description
-   to SWU Premier deck lists, excluding single-card-only questions without deck
-   context while keeping cuts/adds/substitutions in scope. Rerun the 20-query
-   trigger set; `sn-07` must no longer trigger.
-2. Single-card factual lookup and advice remain out of scope for now; when
+1. Start the typing cleanup block (T1, WIP=1): `typing-resolver-cardmarket` →
+   `typing-analysis` → `typing-render-report` → `typing-clis-fetchers` →
+   `enable-disallow-any-explicit`.
+2. `legality-policy` (T3) remains the next product item.
+3. Formalize SF-4: classify `SKILL.md`/frontmatter changes as T2 and record the
+   eval evidence rule in the vocabulary and PR template.
+4. Single-card factual lookup and advice remain out of scope for now; when
    supported, a future item widens the description and revisits the trigger set.
-3. Open `factory-evals` only if the skill pilot is useful; do not queue both
+5. Open `factory-evals` only if the skill pilot is useful; do not queue both
    eval items now.
-4. Deferred until after the evals: publish the advisory comment only when the
+6. Deferred until after the evals: publish the advisory comment only when the
    ratchet fails (`factory-quality-publish`), and the Ruff cleanup if wanted.
-5. `suspension-fail-closed` remains blocked on a T3 oracle case;
-   `legality-policy` is the next product item.
+7. `suspension-fail-closed` remains blocked on a T3 oracle case.
 
 ## Not in the status
 

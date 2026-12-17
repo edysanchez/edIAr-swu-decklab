@@ -156,7 +156,7 @@
     {
       "id": "enable-disallow-any-explicit",
       "title": "Enable disallow_any_explicit",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,

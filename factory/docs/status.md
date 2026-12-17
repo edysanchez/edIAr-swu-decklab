@@ -4,8 +4,8 @@
 this page.
 
 - Last updated: 2026-12-17.
-- Verified commit: `382ec4b` (`main`).
-- Last validation: main CI on `382ec4b`; local `factory check` **9/9** with
+- Verified commit: `e64f6de` (`main`).
+- Last validation: main CI on `e64f6de`; local `factory check` **9/9** with
   `.[dev]` installed and no waiver on 2026-12-17.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46), typing-evals-runner (#47), eval-typing-followups intake (#48), typing-evals-runner closeout (#49) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46), typing-evals-runner (#47), eval-typing-followups intake (#48), typing-evals-runner closeout (#49), factory explicit-Any follow-up intake (#50), enable-disallow-any-explicit (#51) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -41,6 +41,8 @@ this page.
 | #47 `factory/typing-evals-runner` | merged | Remove explicit Any from evals runner; mypy covers evals (9 core files) |
 | #48 `docs/eval-typing-followups-intake` | merged | Queue eval JSON validation and runtime shared-type follow-ups |
 | #49 `docs/typing-evals-runner-closeout` | merged | Close `typing-evals-runner` |
+| #50 `docs/typing-factory-followup-intake` | merged | Queue `typing-factory-explicit-any` |
+| #51 `factory/enable-disallow-any-explicit` | merged | Enable `disallow_any_explicit`; zero Any in `skills/swu-review` |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
@@ -53,6 +55,7 @@ this page.
 | `typing-render-report` | done | Remove explicit Any from `render_report.py`; shared `json_types.py` |
 | `typing-clis-fetchers` | done | Remove explicit Any from six CLIs/fetchers (15 Any) |
 | `typing-evals-runner` | done | Remove explicit Any from evals/run_evals.py (40 Any); mypy coverage |
+| `enable-disallow-any-explicit` | done | Enable `disallow_any_explicit`; zero explicit Any in `skills/swu-review` |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Queued follow-ups (2026-12-16 intake)
@@ -74,7 +77,7 @@ this page.
 | Ref | Factory tests | Product tests |
 |---|---:|---:|
 | `main` | 238 | 126 |
-| #47 (merged) | 238 | 126 |
+| #51 (merged) | 238 | 126 |
 
 ## Oracle
 
@@ -86,12 +89,12 @@ this page.
 
 ## Next
 
-1. Start `enable-disallow-any-explicit` (T1, next): set
-   `disallow_any_explicit = true` and remove the remaining explicit Any
-   (includes `deck_model.py`, 9 Any; evals and tests are already clean).
-2. Continue the typing cleanup sequence: `typing-product-tests` →
-   `typing-factory-tests` → `mypy-all-code` (blocked until the typing items are
-   done). Also next: `analyze-deck-standalone`.
+1. Start `typing-product-tests` (T1, next): type `skills/swu-review/tests`
+   (336 strict mypy errors; zero explicit Any).
+2. Continue the typing cleanup sequence: `typing-factory-tests` →
+   `mypy-all-code` (blocked until the typing items are done). Also next:
+   `analyze-deck-standalone`; `typing-factory-explicit-any` is deferred for
+   the eight factory modules.
 3. `legality-policy` (T3) remains the next product item.
 4. `council-quick-review` (later, T1) evaluates always-on quick council review;
    `fetch-payload-validation` and `eval-json-validation` (later, T2) handle

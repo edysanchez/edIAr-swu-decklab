@@ -25,7 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
+
+if TYPE_CHECKING:
+    from json_types import JsonDict, JsonValue
 
 EVALS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = EVALS_DIR.parent
@@ -58,12 +61,155 @@ RUBRIC_DIMENSIONS = (
 )
 
 
+class PromptSpec(TypedDict):
+    id: str
+    deck: str
+    question: str
+
+
+class ConditionSpec(TypedDict):
+    id: str
+    skill: bool
+
+
+class Manifest(TypedDict):
+    schema_version: int
+    skill: str
+    skill_file: str
+    card_db: str
+    conditions: list[ConditionSpec]
+    runs_per_prompt: int
+    base_prompts: list[str]
+    first_action_resources: int
+    assertions: list[str]
+    output_contract: str
+    prompts: list[PromptSpec]
+
+
+class Summary(TypedDict):
+    legality_ok: bool
+    deck_size: int
+    first_action_resources: int
+    cited_cards: list[str]
+
+
+class AssertionResult(TypedDict):
+    name: str
+    passed: bool
+    detail: str
+
+
+class ParsedAgentOutput(TypedDict):
+    text: str
+    tokens: dict[str, int] | None
+    cost: float | None
+    session_id: str | None
+    skill_used: bool
+
+
+class AgentResult(TypedDict):
+    rc: int
+    stdout: str
+    stderr: str
+    latency: float
+
+
+class RunMeta(TypedDict):
+    run_id: str
+    prompt: str
+    condition: str
+    run: int
+    model: str
+    temperature: str
+    commit: str
+    date: str
+    agent_command: list[str]
+    agent_command_configured: bool
+    exit_code: int
+    stderr: str
+    latency_seconds: float
+    tokens: dict[str, int] | None
+    cost: float | None
+    session_id: str | None
+    skill_used: bool
+    summary: JsonDict | None
+    assertions: list[AssertionResult]
+    output_path: str
+    workspace_path: str
+
+
+class TriggerQuery(TypedDict):
+    id: str
+    query: str
+    deck: NotRequired[str]
+
+
+class TriggerSet(TypedDict):
+    schema_version: int
+    should_trigger: list[TriggerQuery]
+    should_not_trigger: list[TriggerQuery]
+
+
+class TriggerMeta(TypedDict):
+    query_id: str
+    query: str
+    expected: bool
+    triggered: bool | None
+    skill_used: bool
+    session_id: str | None
+    exit_code: int
+    latency_seconds: float
+    tokens: dict[str, int] | None
+    cost: float | None
+    output_path: str
+    workspace_path: str
+
+
+class LatencyMetrics(TypedDict):
+    total: float
+    mean: float
+
+
+class TokenCostMetrics(TypedDict):
+    tokens: dict[str, int]
+    tokens_total: int
+    cost_usd: float
+
+
+class Metrics(TypedDict):
+    factual_error_rate: float
+    legality_numeric_accuracy: float
+    rubric_score: float | None
+    report_consistency: float
+    latency_seconds: LatencyMetrics
+    token_cost: TokenCostMetrics
+
+
+class VerdictTemplate(TypedDict):
+    blind: bool
+    iterations: list[JsonDict]
+
+
+class ResultsDocument(TypedDict):
+    run_id: str
+    model: str
+    temperature: str
+    commit: str
+    date: str
+    blind: bool
+    runs_per_prompt: int
+    prompts: list[str]
+    conditions: list[str]
+    runs: list[RunMeta]
+    metrics: Metrics
+
+
 @dataclass(frozen=True)
 class AssertionInputs:
-    summary: dict[str, Any] | None
+    summary: JsonDict | None
     text: str
-    analysis: dict[str, Any]
-    cards: dict[str, Any]
+    analysis: JsonDict
+    cards: JsonDict
     expected_resources: int
     agent_rc: int
     workspace_clean: bool
@@ -71,10 +217,10 @@ class AssertionInputs:
 
 @dataclass(frozen=True)
 class SuiteContext:
-    manifest: dict[str, Any]
+    manifest: Manifest
     args: argparse.Namespace
     run_dir: Path
-    cards: dict[str, Any]
+    cards: JsonDict
     card_db_path: Path
 
 
@@ -85,11 +231,11 @@ class TriggerContext:
     run_dir: Path
 
 
-def load_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+def load_json(path: Path) -> JsonValue:
+    return cast("JsonValue", json.loads(path.read_text(encoding="utf-8")))
 
 
-def analyze_deck(deck: Path, card_db: Path) -> dict[str, Any]:
+def analyze_deck(deck: Path, card_db: Path) -> JsonDict:
     proc = subprocess.run(
         [
             sys.executable,
@@ -109,10 +255,10 @@ def analyze_deck(deck: Path, card_db: Path) -> dict[str, Any]:
         raise RuntimeError(
             f"analysis failed for {deck}: {proc.stderr.strip()}"
         )
-    return json.loads(proc.stdout)
+    return cast("JsonDict", json.loads(proc.stdout))
 
 
-def _parse_event(line: str) -> dict[str, Any] | None:
+def _parse_event(line: str) -> JsonDict | None:
     if not line:
         return None
     try:
@@ -121,20 +267,22 @@ def _parse_event(line: str) -> dict[str, Any] | None:
         return None
     if not isinstance(event, dict) or "type" not in event:
         return None
-    return event
+    return cast("JsonDict", event)
 
 
-def _event_text(event: dict[str, Any]) -> str | None:
+def _event_text(event: JsonDict) -> str | None:
     if event.get("type") != "text":
         return None
     part = event.get("part")
-    if isinstance(part, dict) and isinstance(part.get("text"), str):
-        return part["text"]
+    if isinstance(part, dict):
+        text = part.get("text")
+        if isinstance(text, str):
+            return text
     return None
 
 
 def _event_usage(
-    event: dict[str, Any],
+    event: JsonDict,
 ) -> tuple[dict[str, int] | None, float | None]:
     if event.get("type") != "step_finish":
         return None, None
@@ -180,7 +328,7 @@ def _merge_tokens(
     return total
 
 
-def _event_skill_used(event: dict[str, Any]) -> bool:
+def _event_skill_used(event: JsonDict) -> bool:
     if event.get("type") != "tool_use":
         return False
     part = event.get("part")
@@ -195,7 +343,7 @@ def _event_skill_used(event: dict[str, Any]) -> bool:
     return input_data.get("id") == "swu-review"
 
 
-def parse_agent_output(stdout: str) -> dict[str, Any]:
+def parse_agent_output(stdout: str) -> ParsedAgentOutput:
     texts: list[str] = []
     tokens: dict[str, int] | None = None
     cost: float | None = None
@@ -207,8 +355,9 @@ def parse_agent_output(stdout: str) -> dict[str, Any]:
         if event is None:
             continue
         saw_event = True
-        if isinstance(event.get("sessionID"), str):
-            session_id = event["sessionID"]
+        raw_session_id = event.get("sessionID")
+        if isinstance(raw_session_id, str):
+            session_id = raw_session_id
         if _event_skill_used(event):
             skill_used = True
         text = _event_text(event)
@@ -235,7 +384,7 @@ def parse_agent_output(stdout: str) -> dict[str, Any]:
     }
 
 
-def extract_summary(text: str) -> dict[str, Any] | None:
+def extract_summary(text: str) -> JsonDict | None:
     blocks = re.findall(r"```(?:json)?\s*\n(.*?)```", text, re.DOTALL)
     for block in reversed(blocks):
         try:
@@ -243,7 +392,7 @@ def extract_summary(text: str) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             continue
         if isinstance(payload, dict):
-            return payload
+            return cast("JsonDict", payload)
     return None
 
 
@@ -262,7 +411,7 @@ def summary_valid(summary: object) -> bool:
     )
 
 
-def valid_card_names(cards: dict[str, Any]) -> set[str]:
+def valid_card_names(cards: JsonDict) -> set[str]:
     names: set[str] = set()
     for card in cards.values():
         if not isinstance(card, dict):
@@ -279,7 +428,7 @@ def valid_card_names(cards: dict[str, Any]) -> set[str]:
     return names
 
 
-def card_texts(cards: dict[str, Any]) -> list[str]:
+def card_texts(cards: JsonDict) -> list[str]:
     texts: list[str] = []
     for card in cards.values():
         if not isinstance(card, dict):
@@ -292,7 +441,7 @@ def card_texts(cards: dict[str, Any]) -> list[str]:
     return texts
 
 
-def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
+def check_assertions(inputs: AssertionInputs) -> list[AssertionResult]:
     summary = inputs.summary
     text = inputs.text
     analysis = inputs.analysis
@@ -300,7 +449,7 @@ def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
     expected_resources = inputs.expected_resources
     agent_rc = inputs.agent_rc
     workspace_clean = inputs.workspace_clean
-    results: list[dict[str, Any]] = []
+    results: list[AssertionResult] = []
     valid = summary_valid(summary)
     results.append(
         {
@@ -311,8 +460,9 @@ def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
     )
     if valid:
         assert summary is not None
-        legality = summary["legality_ok"]
-        expected_legality = analysis["legality"]["ok"]
+        summary_data = cast(Summary, summary)
+        legality = summary_data["legality_ok"]
+        expected_legality = cast("JsonDict", analysis["legality"])["ok"]
         results.append(
             {
                 "name": "legality_matches",
@@ -320,8 +470,8 @@ def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
                 "detail": f"summary={legality} analysis={expected_legality}",
             }
         )
-        deck_size = summary["deck_size"]
-        expected_size = analysis["composition"]["n"]
+        deck_size = summary_data["deck_size"]
+        expected_size = cast("JsonDict", analysis["composition"])["n"]
         results.append(
             {
                 "name": "deck_size_matches",
@@ -329,7 +479,7 @@ def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
                 "detail": f"summary={deck_size} analysis={expected_size}",
             }
         )
-        resources = summary["first_action_resources"]
+        resources = summary_data["first_action_resources"]
         results.append(
             {
                 "name": "first_action_resources_matches",
@@ -339,7 +489,7 @@ def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
         )
         names = valid_card_names(cards)
         unknown = [
-            card for card in summary["cited_cards"] if card not in names
+            card for card in summary_data["cited_cards"] if card not in names
         ]
         results.append(
             {
@@ -348,7 +498,7 @@ def check_assertions(inputs: AssertionInputs) -> list[dict[str, Any]]:
                 "detail": (
                     f"unknown={unknown}"
                     if unknown
-                    else f"{len(summary['cited_cards'])} cited"
+                    else f"{len(summary_data['cited_cards'])} cited"
                 ),
             }
         )
@@ -469,7 +619,7 @@ def agent_command(args: argparse.Namespace) -> list[str]:
 
 def run_agent(
     command: list[str], prompt: str, cwd: Path, timeout: int
-) -> dict[str, Any]:
+) -> AgentResult:
     start = time.monotonic()
     env = os.environ.copy()
     env["PWD"] = str(cwd)
@@ -510,16 +660,16 @@ def run_agent(
     }
 
 
-def prompt_text(manifest: dict[str, Any], prompt: dict[str, Any]) -> str:
+def prompt_text(manifest: Manifest, prompt: PromptSpec) -> str:
     return prompt["question"] + "\n\n" + manifest["output_contract"]
 
 
 def run_one(
     context: SuiteContext,
-    prompt: dict[str, Any],
-    condition: dict[str, Any],
+    prompt: PromptSpec,
+    condition: ConditionSpec,
     run_index: int,
-) -> dict[str, Any]:
+) -> RunMeta:
     manifest = context.manifest
     args = context.args
     run_dir = context.run_dir
@@ -565,7 +715,7 @@ def run_one(
         )
     )
     (base / "output.md").write_text(text + "\n", encoding="utf-8")
-    meta = {
+    meta: RunMeta = {
         "run_id": run_dir.name,
         "prompt": prompt["id"],
         "condition": condition["id"],
@@ -595,15 +745,16 @@ def run_one(
     return meta
 
 
-def summary_tuple(meta: dict[str, Any]) -> tuple[Any, ...] | None:
+def summary_tuple(meta: RunMeta) -> tuple[bool, int, int] | None:
     summary = meta.get("summary")
     if not summary_valid(summary):
         return None
     assert isinstance(summary, dict)
+    summary_data = cast(Summary, summary)
     return (
-        summary["legality_ok"],
-        summary["deck_size"],
-        summary["first_action_resources"],
+        summary_data["legality_ok"],
+        summary_data["deck_size"],
+        summary_data["first_action_resources"],
     )
 
 
@@ -662,8 +813,8 @@ def compute_rubric_score(verdict: object) -> float | None:
 
 
 def compute_metrics(
-    runs: list[dict[str, Any]], verdict: object
-) -> dict[str, Any]:
+    runs: list[RunMeta], verdict: object
+) -> Metrics:
     assertion_by_run = [
         {entry["name"]: entry["passed"] for entry in run["assertions"]}
         for run in runs
@@ -692,10 +843,10 @@ def compute_metrics(
         for name in LEGALITY_NUMERIC_ASSERTIONS
         if assertions.get(name, False)
     )
-    groups: dict[tuple[str, str], list[tuple[Any, ...] | None]] = {}
+    groups: dict[tuple[str, str], list[tuple[bool, int, int] | None]] = {}
     for run in runs:
-        key = (run["prompt"], run["condition"])
-        groups.setdefault(key, []).append(summary_tuple(run))
+        group_key = (run["prompt"], run["condition"])
+        groups.setdefault(group_key, []).append(summary_tuple(run))
     consistencies: list[float] = []
     for values in groups.values():
         counts = Counter(values)
@@ -716,10 +867,10 @@ def compute_metrics(
     for run in runs:
         tokens = run.get("tokens")
         if isinstance(tokens, dict):
-            for key in tokens_total:
-                value = tokens.get(key, 0)
+            for token_key in tokens_total:
+                value = tokens.get(token_key, 0)
                 if isinstance(value, int) and not isinstance(value, bool):
-                    tokens_total[key] += value
+                    tokens_total[token_key] += value
         cost = run.get("cost")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             cost_total += float(cost)
@@ -748,8 +899,8 @@ def compute_metrics(
 
 
 def select_prompts(
-    manifest: dict[str, Any], value: str | None
-) -> list[dict[str, Any]]:
+    manifest: Manifest, value: str | None
+) -> list[PromptSpec]:
     prompts = manifest["prompts"]
     if not value:
         return prompts
@@ -762,8 +913,8 @@ def select_prompts(
 
 
 def select_conditions(
-    manifest: dict[str, Any], value: str | None
-) -> list[dict[str, Any]]:
+    manifest: Manifest, value: str | None
+) -> list[ConditionSpec]:
     conditions = manifest["conditions"]
     if not value:
         return conditions
@@ -776,17 +927,17 @@ def select_conditions(
 
 
 def verdict_template(
-    prompts: list[dict[str, Any]],
+    prompts: list[PromptSpec],
     runs: int,
     blind: bool,
-) -> dict[str, Any]:
-    empty_scores = {
+) -> VerdictTemplate:
+    empty_scores: JsonDict = {
         "strategic_accuracy": None,
         "substitution_quality": None,
         "clarity_actionability": None,
         "calibration": None,
     }
-    iterations = []
+    iterations: list[JsonDict] = []
     for prompt in prompts:
         for run_index in range(1, runs + 1):
             iterations.append(
@@ -806,7 +957,7 @@ def verdict_template(
 
 
 def run_command(args: argparse.Namespace) -> int:
-    manifest = load_json(EVALS_MANIFEST)
+    manifest = cast(Manifest, load_json(EVALS_MANIFEST))
     run_id = args.run_id or datetime.now(timezone.utc).strftime(
         "%Y%m%dT%H%M%SZ"
     )
@@ -824,7 +975,7 @@ def run_command(args: argparse.Namespace) -> int:
         print("--runs must be >= 1", file=sys.stderr)
         return 2
     card_db_path = EVALS_DIR / manifest["card_db"]
-    cards = load_json(card_db_path)
+    cards = cast("JsonDict", load_json(card_db_path))
     blind = not args.no_blind
     run_dir.mkdir(parents=True)
     rng = random.Random()
@@ -835,11 +986,11 @@ def run_command(args: argparse.Namespace) -> int:
         cards=cards,
         card_db_path=card_db_path,
     )
-    records: list[dict[str, Any]] = []
+    records: list[RunMeta] = []
     keys: dict[str, dict[str, str]] = {}
     for prompt in prompts:
         for run_index in range(1, runs + 1):
-            by_condition: dict[str, dict[str, Any]] = {}
+            by_condition: dict[str, RunMeta] = {}
             for condition in conditions:
                 meta = run_one(context, prompt, condition, run_index)
                 records.append(meta)
@@ -874,7 +1025,7 @@ def run_command(args: argparse.Namespace) -> int:
                 keys[f"{prompt['id']}:{run_index}"] = mapping
     verdict_path = run_dir / "verdict.json"
     verdict = load_json(verdict_path) if verdict_path.is_file() else None
-    results = {
+    results: ResultsDocument = {
         "run_id": run_id,
         "model": args.model or "default",
         "temperature": args.temperature or "agent-default",
@@ -907,9 +1058,9 @@ def run_command(args: argparse.Namespace) -> int:
 
 def _run_trigger_query(
     context: TriggerContext,
-    query: dict[str, Any],
+    query: TriggerQuery,
     expected: bool,
-) -> dict[str, Any]:
+) -> TriggerMeta:
     args = context.args
     card_db_path = context.card_db_path
     run_dir = context.run_dir
@@ -940,13 +1091,14 @@ def _run_trigger_query(
     parsed = parse_agent_output(result["stdout"])
     text = parsed["text"]
     (base / "output.md").write_text(text + "\n", encoding="utf-8")
+    triggered: bool | None
     if parsed["skill_used"]:
         triggered = True
     elif result["rc"] == 0:
         triggered = False
     else:
         triggered = None
-    meta = {
+    meta: TriggerMeta = {
         "query_id": query_id,
         "query": query["query"],
         "expected": expected,
@@ -968,8 +1120,8 @@ def _run_trigger_query(
 
 
 def trigger_command(args: argparse.Namespace) -> int:
-    manifest = load_json(EVALS_MANIFEST)
-    trigger_set = load_json(TRIGGER_SET)
+    manifest = cast(Manifest, load_json(EVALS_MANIFEST))
+    trigger_set = cast(TriggerSet, load_json(TRIGGER_SET))
     run_id = args.run_id or datetime.now(timezone.utc).strftime(
         "%Y%m%dT%H%M%SZ"
     )
@@ -980,13 +1132,11 @@ def trigger_command(args: argparse.Namespace) -> int:
         return 2
     card_db_path = EVALS_DIR / manifest["card_db"]
     run_dir.mkdir(parents=True)
-    queries: list[tuple[dict[str, Any], bool]] = []
-    for group, expected in (
-        ("should_trigger", True),
-        ("should_not_trigger", False),
-    ):
-        for query in trigger_set[group]:
-            queries.append((query, expected))
+    queries: list[tuple[TriggerQuery, bool]] = [
+        (query, True) for query in trigger_set["should_trigger"]
+    ] + [
+        (query, False) for query in trigger_set["should_not_trigger"]
+    ]
     context = TriggerContext(
         args=args,
         card_db_path=card_db_path,
@@ -1042,10 +1192,11 @@ def aggregate_command(args: argparse.Namespace) -> int:
     if not results_path.is_file():
         print(f"missing {results_path}", file=sys.stderr)
         return 2
-    results = load_json(results_path)
+    results = cast(ResultsDocument, load_json(results_path))
     verdict_path = run_dir / "verdict.json"
     verdict = load_json(verdict_path) if verdict_path.is_file() else None
-    results["metrics"] = compute_metrics(results.get("runs", []), verdict)
+    runs = results.get("runs", [])
+    results["metrics"] = compute_metrics(runs, verdict)
     results_path.write_text(
         json.dumps(results, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

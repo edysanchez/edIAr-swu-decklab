@@ -41,6 +41,7 @@ mypy_path = ["skills/swu-review", "skills/swu-review/scripts", "factory"]
 files = [
   "skills/swu-review/domain",
   "skills/swu-review/infrastructure",
+  "skills/swu-review/evals",
 ]
 exclude = ["data", ".local", "reports", "build", "dist"]
 explicit_package_bases = true

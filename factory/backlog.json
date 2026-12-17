@@ -118,7 +118,7 @@
     {
       "id": "typing-factory-tests",
       "title": "Type factory/tests under strict mypy",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,

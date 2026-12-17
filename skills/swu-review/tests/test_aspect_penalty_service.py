@@ -23,7 +23,7 @@ AGGRESSION_BASE = ("Aggression Base", "")
 
 
 class AspectPenaltyServiceTest(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.repo = InMemoryCardRepository({
             LEADER: {"aspects": ["Aggression", "Villainy"]},
             BASE: {"aspects": ["Vigilance"]},
@@ -34,7 +34,7 @@ class AspectPenaltyServiceTest(unittest.TestCase):
         })
         self.service = AspectPenaltyService(self.repo)
 
-    def test_double_icon_covered_once(self):
+    def test_double_icon_covered_once(self) -> None:
         result = self.service.calculate_penalty(LEADER, BASE, {DOUBLE: 3})
         self.assertEqual(result["total"], 6)
         self.assertEqual(result["max"], 2)
@@ -43,7 +43,7 @@ class AspectPenaltyServiceTest(unittest.TestCase):
         self.assertEqual(result["per_card"][0]["identity"], "Synthetic Double Aspect")
         self.assertEqual(result["per_card"][0]["missing_aspects"], ["Aggression"])
 
-    def test_double_icon_covered_twice(self):
+    def test_double_icon_covered_twice(self) -> None:
         result = self.service.calculate_penalty(
             AGGRESSION_LEADER, AGGRESSION_BASE, {DOUBLE: 3}
         )
@@ -53,7 +53,7 @@ class AspectPenaltyServiceTest(unittest.TestCase):
         self.assertEqual(result["total_per_slot"], 0.0)
         self.assertEqual(result["per_card"], [])
 
-    def test_double_icon_without_source(self):
+    def test_double_icon_without_source(self) -> None:
         result = self.service.calculate_penalty(None, None, {DOUBLE: 3})
         self.assertEqual(result["total"], 12)
         self.assertEqual(result["max"], 4)
@@ -64,7 +64,7 @@ class AspectPenaltyServiceTest(unittest.TestCase):
             ["Aggression", "Aggression"],
         )
 
-    def test_single_icon_is_unchanged(self):
+    def test_single_icon_is_unchanged(self) -> None:
         result = self.service.calculate_penalty(LEADER, BASE, {SINGLE: 3})
         self.assertEqual(result["total"], 0)
         self.assertEqual(result["max"], 0)

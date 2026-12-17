@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 TESTS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = TESTS_DIR.parent
@@ -17,6 +18,9 @@ EVALS_DIR = SKILL_DIR / "evals"
 sys.path.insert(0, str(EVALS_DIR))
 
 import run_evals  # noqa: E402
+
+if TYPE_CHECKING:
+    from json_types import JsonDict
 
 FAKE_AGENT = """\
 import json
@@ -171,23 +175,27 @@ class ManifestTests(unittest.TestCase):
         legal = run_evals.analyze_deck(
             EVALS_DIR / "fixtures" / "legal_meta.json", card_db
         )
-        self.assertTrue(legal["legality"]["ok"])
-        self.assertEqual(legal["composition"]["n"], 50)
+        legal_legality = cast("JsonDict", legal["legality"])
+        self.assertTrue(legal_legality["ok"])
+        legal_composition = cast("JsonDict", legal["composition"])
+        self.assertEqual(legal_composition["n"], 50)
         off_aspect = run_evals.analyze_deck(
             EVALS_DIR / "fixtures" / "off_aspect.json", card_db
         )
-        self.assertTrue(off_aspect["legality"]["ok"])
-        self.assertGreater(
-            off_aspect["legality"]["aspect_penalty"]["total"], 0
-        )
+        off_legality = cast("JsonDict", off_aspect["legality"])
+        self.assertTrue(off_legality["ok"])
+        off_penalty = cast("JsonDict", off_legality["aspect_penalty"])
+        self.assertGreater(cast(int, off_penalty["total"]), 0)
         sideboard = run_evals.analyze_deck(
             EVALS_DIR / "fixtures" / "illegal_sideboard.json", card_db
         )
-        self.assertFalse(sideboard["legality"]["ok"])
+        sideboard_legality = cast("JsonDict", sideboard["legality"])
+        self.assertFalse(sideboard_legality["ok"])
         substitution = run_evals.analyze_deck(
             EVALS_DIR / "fixtures" / "substitution.json", card_db
         )
-        self.assertFalse(substitution["legality"]["ok"])
+        substitution_legality = cast("JsonDict", substitution["legality"])
+        self.assertFalse(substitution_legality["ok"])
 
 
 class ParsingTests(unittest.TestCase):
@@ -224,8 +232,10 @@ class ParsingTests(unittest.TestCase):
         parsed = run_evals.parse_agent_output(stdout)
         self.assertEqual(parsed["text"], "hello")
         self.assertEqual(parsed["cost"], 0.02)
-        self.assertEqual(parsed["tokens"]["input"], 10)
-        self.assertEqual(parsed["tokens"]["cache_read"], 2)
+        tokens = parsed["tokens"]
+        assert tokens is not None
+        self.assertEqual(tokens["input"], 10)
+        self.assertEqual(tokens["cache_read"], 2)
         self.assertTrue(parsed["skill_used"])
 
     def test_parse_plain_text_fallback(self) -> None:

@@ -38,11 +38,12 @@ select = ["E4", "E7", "E9", "F"]
 strict = true
 disallow_any_explicit = true
 python_version = "3.12"
-mypy_path = ["skills/swu-review", "skills/swu-review/scripts", "factory"]
+mypy_path = ["skills/swu-review", "skills/swu-review/scripts", "skills/swu-review/evals", "skills/swu-review/tests", "factory"]
 files = [
   "skills/swu-review/domain",
   "skills/swu-review/infrastructure",
   "skills/swu-review/evals",
+  "skills/swu-review/tests",
 ]
 exclude = ["data", ".local", "reports", "build", "dist"]
 explicit_package_bases = true
@@ -75,6 +76,11 @@ module = [
   "worktree",
 ]
 disallow_any_explicit = false
+
+# jsonschema ships without type stubs; tests still exercise it when installed.
+[[tool.mypy.overrides]]
+module = ["jsonschema"]
+ignore_missing_imports = true
 
 [tool.coverage.run]
 branch = true

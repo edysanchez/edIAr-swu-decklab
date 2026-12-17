@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -24,12 +25,13 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import analysis  # noqa: E402
 import swu_cards  # noqa: E402
 import validate_deck  # noqa: E402
+from analysis import AnalysisDocument  # noqa: E402
 
 FIXED_TIME = "2026-01-01T00:00:00Z"
 
 
 class SlotResolutionRegressionTest(unittest.TestCase):
-    def test_unit_in_base_slot_with_empty_subtitle_is_illegal_in_both(self):
+    def test_unit_in_base_slot_with_empty_subtitle_is_illegal_in_both(self) -> None:
         deck = json.loads(SYNTHETIC_CASE_DECK.read_text(encoding="utf-8"))
         base = next(
             entry
@@ -49,17 +51,20 @@ class SlotResolutionRegressionTest(unittest.TestCase):
             path.write_text(json.dumps(deck), encoding="utf-8")
             card_db = swu_cards.load_swu_cards(SYNTHETIC_CARD_DB)
             with mock.patch.object(
-                validate_deck.sc,
+                swu_cards,
                 "load_swu_cards",
                 return_value=card_db,
             ):
                 valid, errors, _ = validate_deck.validate_deck(
                     path, verbose=False
                 )
-            out = analysis.build_analysis(
-                path,
-                card_db_path=SYNTHETIC_CARD_DB,
-                generated_at=FIXED_TIME,
+            out = cast(
+                AnalysisDocument,
+                analysis.build_analysis(
+                    path,
+                    card_db_path=SYNTHETIC_CARD_DB,
+                    generated_at=FIXED_TIME,
+                ),
             )
 
         self.assertFalse(valid, errors)

@@ -80,7 +80,7 @@
     {
       "id": "typing-evals-runner",
       "title": "Remove explicit Any from evals/run_evals.py",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T1",
       "data_touch": false,

@@ -1035,7 +1035,7 @@ def build_analysis(
     unresolved: List[UnresolvedEntry] = [
         {
             "zone": entry.zone,
-            "ref": cast(JsonDict, entry.ref),
+            "ref": entry.ref,
             "reason": entry.unresolved_reason,
         }
         for entry in model.unresolved

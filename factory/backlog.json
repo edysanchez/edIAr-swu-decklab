@@ -268,6 +268,26 @@
       "notes": "Deferred from typing-evals-runner: run_evals imports json_types under TYPE_CHECKING with quoted casts, so import does not mutate sys.path but get_type_hints(run_evals) will not resolve JsonDict/JsonValue. Only needed if runtime introspection or a no-path-injection import policy becomes a requirement."
     },
     {
+      "id": "typing-factory-explicit-any",
+      "title": "Remove explicit Any from factory modules",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Remove the explicit Any from the eight factory modules currently waived in pyproject.toml (backlog.py, checks.py, config.py, gitutil.py, oracle.py, oracle_gate.py, quality.py, worktree.py; 48 occurrences) and then delete the [[tool.mypy.overrides]] disallow_any_explicit=false waiver so the factory passes the no-Any gate. Do not mix product typing items.",
+      "acceptance": [
+        "zero explicit Any in the eight factory modules",
+        "pyproject.toml no longer waives disallow_any_explicit for factory modules",
+        "mypy core, scripts and factory pass with strict and disallow_any_explicit",
+        "factory check is 9/9 and all product and factory tests pass",
+        "no behaviour change or exit-code change"
+      ],
+      "oracle": [],
+      "source": "enable-disallow-any-explicit council, 2026-12-17",
+      "notes": "Blocked until enable-disallow-any-explicit merges; removes the eight-module waiver added there. Keeps mypy-factory under the same no-Any policy."
+    },
+    {
       "id": "legality-parity",
       "title": "validate_deck and swu_analyze disagree on leader/base structure",
       "status": "done",

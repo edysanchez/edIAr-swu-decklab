@@ -60,20 +60,17 @@ extra_checks = true
 disallow_subclassing_any = true
 enable_error_code = ["ignore-without-code"]
 
-# The factory is checked by mypy, but its explicit-Any debt is out of this
-# product typing gate and remains visible under mypy-factory.
+# The factory is still checked by mypy, but these eight modules carry
+# existing explicit-Any debt tracked in the typing-factory-explicit-any
+# follow-up; remove this waiver when that item lands.
 [[tool.mypy.overrides]]
 module = [
   "backlog",
   "checks",
-  "cli",
-  "common",
   "config",
-  "factory",
   "gitutil",
   "oracle",
   "oracle_gate",
-  "packet",
   "quality",
   "worktree",
 ]

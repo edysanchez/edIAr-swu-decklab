@@ -230,6 +230,44 @@
       "notes": "Behavior-changing hardening; do not mix with type-only items. Tier/priority are proposals for human intake approval."
     },
     {
+      "id": "eval-json-validation",
+      "title": "Validate eval JSON inputs and results at runtime",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T2",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Replace unchecked casts for external eval JSON in evals/run_evals.py (manifest evals.json, trigger-set.json, fixture card catalogue, loaded results.json and verdict.json) with runtime schema validation and clear errors, keeping valid behavior and output formats unchanged.",
+      "acceptance": [
+        "malformed eval manifest, trigger set, card catalogue, results or verdict JSON produce clear validation errors instead of wrong typed data or raw KeyError/AttributeError",
+        "valid fixtures and all current outputs are unchanged",
+        "tests cover malformed eval JSON payloads",
+        "all tests OK and factory check is 9/9"
+      ],
+      "oracle": [],
+      "source": "typing-evals-runner council, 2026-12-16",
+      "notes": "Behavior-changing hardening; deferred from the type-only typing-evals-runner item. Could be combined with fetch-payload-validation if the human prefers one validation item; tier and priority are proposals for intake approval."
+    },
+    {
+      "id": "shared-json-types-runtime",
+      "title": "Make shared JSON types runtime-importable without path side effects",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Decide how JsonValue/JsonDict are shared across scripts and evals: if runtime import or typing.get_type_hints is needed, move them to an importable shared module or package so analysis.py, render_report.py and evals/run_evals.py can import them without sys.path mutations or runtime analysis coupling; keep mypy and runtime behavior unchanged.",
+      "acceptance": [
+        "decision recorded on whether runtime import/introspection is required",
+        "if required, the shared JSON types are importable without sys.path side effects and typing.get_type_hints works on the annotated modules",
+        "existing imports and mypy targets remain clean",
+        "all tests OK and factory check is 9/9"
+      ],
+      "oracle": [],
+      "source": "typing-evals-runner council, 2026-12-16",
+      "notes": "Deferred from typing-evals-runner: run_evals imports json_types under TYPE_CHECKING with quoted casts, so import does not mutate sys.path but get_type_hints(run_evals) will not resolve JsonDict/JsonValue. Only needed if runtime introspection or a no-path-injection import policy becomes a requirement."
+    },
+    {
       "id": "legality-parity",
       "title": "validate_deck and swu_analyze disagree on leader/base structure",
       "status": "done",

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 FACTORY_DIR = Path(__file__).resolve().parents[1]
@@ -25,6 +26,9 @@ import packet  # noqa: E402
 import worktree  # noqa: E402
 
 import factory  # noqa: E402
+
+if TYPE_CHECKING:
+    from json_types import JsonDict
 
 EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
 CONTROL_WORKTREE = str(FACTORY_DIR.parent)
@@ -42,8 +46,8 @@ def init_repo(path: Path) -> None:
             raise RuntimeError(proc.stderr)
 
 
-def make_item(item_id: str, **overrides: object) -> dict:
-    item = {
+def make_item(item_id: str, **overrides: object) -> JsonDict:
+    item = cast("JsonDict", {
         "id": item_id,
         "title": f"Title for {item_id}",
         "status": "ready",
@@ -56,17 +60,22 @@ def make_item(item_id: str, **overrides: object) -> dict:
         "oracle": [],
         "source": "test",
         "notes": "",
-    }
-    item.update(overrides)
+    })
+    item.update(cast("JsonDict", overrides))
     return item
 
 
-def make_backlog(*items: dict) -> dict:
-    return {"wip_limit": 1, "items": list(items)}
+def make_backlog(*items: JsonDict) -> JsonDict:
+    return cast("JsonDict", {"wip_limit": 1, "items": list(items)})
 
 
-def make_check(name: str, status: str) -> dict:
-    return {"name": name, "status": status, "detail": "", "output": ""}
+def make_check(name: str, status: str) -> JsonDict:
+    return cast("JsonDict", {
+        "name": name,
+        "status": status,
+        "detail": "",
+        "output": "",
+    })
 
 
 class GateTests(unittest.TestCase):
@@ -283,11 +292,11 @@ class CliGateTests(unittest.TestCase):
         real_git_output = gitutil.git_output
 
         def fake_git_output(
-            args: list[str], cwd: Path, **kwargs: object
+            args: list[str], cwd: Path, *, strip: bool = True
         ) -> str | None:
             if args == ["branch", "--show-current"]:
                 return "foreign-branch"
-            return real_git_output(args, cwd, **kwargs)
+            return real_git_output(args, cwd, strip=strip)
 
         buf = io.StringIO()
         with (
@@ -453,10 +462,10 @@ class PacketGateTests(unittest.TestCase):
 
     def packet(
         self,
-        item: dict,
+        item: JsonDict,
         *,
-        check_rows: list[dict] | None = None,
-        oracle: dict | None = None,
+        check_rows: list[JsonDict] | None = None,
+        oracle: JsonDict | None = None,
         extra: tuple[str, ...] = (),
     ) -> tuple[int, str]:
         path = Path(self._tmp.name) / f"{item['id']}.json"
@@ -479,7 +488,7 @@ class PacketGateTests(unittest.TestCase):
                 code = factory.main(
                     [
                         "packet",
-                        item["id"],
+                        cast(str, item["id"]),
                         "--worktree",
                         CONTROL_WORKTREE,
                         "--base",
@@ -691,11 +700,11 @@ class PacketWorktreeTests(unittest.TestCase):
         real_git_output = gitutil.git_output
 
         def fake_git_output(
-            args: list[str], cwd: Path, **kwargs: object
+            args: list[str], cwd: Path, *, strip: bool = True
         ) -> str | None:
             if args and args[0] == "merge-base":
                 return None
-            return real_git_output(args, cwd, **kwargs)
+            return real_git_output(args, cwd, strip=strip)
 
         with (
             mock.patch.object(gitutil, "git_output", side_effect=fake_git_output),
@@ -781,7 +790,7 @@ class OracleContractTests(unittest.TestCase):
         )
 
     def argv(self) -> list[str]:
-        return json.loads(self.argv_file.read_text(encoding="utf-8"))
+        return cast(list[str], json.loads(self.argv_file.read_text(encoding="utf-8")))
 
     def test_oracle_status_runs_the_cli_with_cases(self) -> None:
         self.write_runner(json.dumps({"results": [{"status": "PASS"}]}))
@@ -1059,9 +1068,12 @@ class NewTransactionTests(unittest.TestCase):
             os.environ["FACTORY_METRICS"] = self._old_metrics
         self._tmp.cleanup()
 
-    def item(self) -> dict:
-        data = json.loads(self.backlog.read_text(encoding="utf-8"))
-        return data["items"][0]
+    def item(self) -> JsonDict:
+        data = cast(
+            "JsonDict",
+            json.loads(self.backlog.read_text(encoding="utf-8")),
+        )
+        return cast("list[JsonDict]", data["items"])[0]
 
     def new_item(self, item_id: str, *extra: str) -> int:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -1160,7 +1172,7 @@ class NewTransactionTests(unittest.TestCase):
         real_save = backlog.save_backlog
         calls = 0
 
-        def save_then_fail(data: dict) -> None:
+        def save_then_fail(data: JsonDict) -> None:
             nonlocal calls
             real_save(data)
             calls += 1

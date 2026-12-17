@@ -36,6 +36,7 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 strict = true
+disallow_any_explicit = true
 python_version = "3.12"
 mypy_path = ["skills/swu-review", "skills/swu-review/scripts", "factory"]
 files = [
@@ -58,6 +59,25 @@ strict_equality = true
 extra_checks = true
 disallow_subclassing_any = true
 enable_error_code = ["ignore-without-code"]
+
+# The factory is checked by mypy, but its explicit-Any debt is out of this
+# product typing gate and remains visible under mypy-factory.
+[[tool.mypy.overrides]]
+module = [
+  "backlog",
+  "checks",
+  "cli",
+  "common",
+  "config",
+  "factory",
+  "gitutil",
+  "oracle",
+  "oracle_gate",
+  "packet",
+  "quality",
+  "worktree",
+]
+disallow_any_explicit = false
 
 [tool.coverage.run]
 branch = true

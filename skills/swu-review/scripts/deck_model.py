@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple, cast
 
 from card_resolver import CardIndex, Resolved, UnresolvedCard
+from json_types import JsonDict, JsonValue
 
 Identity = Tuple[str, str]
 
 
-def _format_of(data: Any) -> str:
+def _format_of(data: JsonValue) -> str:
     if isinstance(data, list):
         return "flat"
     if isinstance(data, dict):
@@ -28,22 +29,22 @@ def _format_of(data: Any) -> str:
     return "json"
 
 
-def _count(entry: Any) -> int:
+def _count(entry: JsonValue) -> int:
     if not isinstance(entry, dict):
         return 1
     try:
-        return int(entry.get("count", 1))
+        return int(cast(str | int | float | bool, entry.get("count", 1)))
     except (TypeError, ValueError):
         return 1
 
 
-def _type_name(value: Any) -> str:
+def _type_name(value: JsonValue) -> str:
     if isinstance(value, dict):
         return str(value.get("name", ""))
     return str(value or "")
 
 
-def _exp_code(card: Dict[str, Any]) -> str:
+def _exp_code(card: JsonDict) -> str:
     expansion = card.get("expansion")
     if isinstance(expansion, dict):
         return str(expansion.get("code", ""))
@@ -53,7 +54,7 @@ def _exp_code(card: Dict[str, Any]) -> str:
 @dataclass(frozen=True)
 class DeckEntry:
     zone: str
-    ref: Dict[str, Any]
+    ref: JsonDict
     count: int
     declared_type: str = ""
     resolved: Optional[Resolved] = None
@@ -97,9 +98,9 @@ class Deck:
         return sum(entry.count for entry in self.zone(zone))
 
 
-def _case_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
+def _case_entries(data: JsonDict) -> tuple[List[DeckEntry], bool]:
     entries: List[DeckEntry] = []
-    for raw in data.get("mainDeck") or []:
+    for raw in cast(List[JsonValue], data.get("mainDeck") or []):
         if not isinstance(raw, dict):
             continue
         card = raw.get("card") or {}
@@ -112,7 +113,7 @@ def _case_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
             zone = "base"
         else:
             zone = "main"
-        ref = {
+        ref: JsonDict = {
             "name": card.get("title", ""),
             "subtitle": card.get("subtitle", "") or "",
             "set": _exp_code(card),
@@ -121,7 +122,7 @@ def _case_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
         }
         entries.append(DeckEntry(zone, ref, _count(raw), declared))
 
-    for raw in data.get("sideboard") or []:
+    for raw in cast(List[JsonValue], data.get("sideboard") or []):
         if not isinstance(raw, dict):
             continue
         card = raw.get("card") or {}
@@ -140,7 +141,7 @@ def _case_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
     return entries, "secondleader" in data
 
 
-def _flat_entries(data: List[Any]) -> tuple[List[DeckEntry], bool]:
+def _flat_entries(data: List[JsonValue]) -> tuple[List[DeckEntry], bool]:
     entries: List[DeckEntry] = []
     for raw in data:
         if not isinstance(raw, dict):
@@ -155,7 +156,7 @@ def _flat_entries(data: List[Any]) -> tuple[List[DeckEntry], bool]:
         else:
             zone = "main"
         title = raw.get("title") or raw.get("name") or raw.get("cardName") or ""
-        ref = {
+        ref: JsonDict = {
             "name": title,
             "subtitle": raw.get("subtitle") or "",
             "count": _count(raw),
@@ -167,7 +168,7 @@ def _flat_entries(data: List[Any]) -> tuple[List[DeckEntry], bool]:
     return entries, False
 
 
-def _swudb_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
+def _swudb_entries(data: JsonDict) -> tuple[List[DeckEntry], bool]:
     entries: List[DeckEntry] = []
 
     leader = data.get("leader")
@@ -182,13 +183,13 @@ def _swudb_entries(data: Dict[str, Any]) -> tuple[List[DeckEntry], bool]:
         ref["count"] = _count(base)
         entries.append(DeckEntry("base", ref, _count(base)))
 
-    for raw in data.get("deck") or []:
+    for raw in cast(List[JsonValue], data.get("deck") or []):
         if isinstance(raw, dict):
             ref = dict(raw)
             ref["count"] = _count(raw)
             entries.append(DeckEntry("main", ref, _count(raw)))
 
-    for raw in data.get("sideboard") or []:
+    for raw in cast(List[JsonValue], data.get("sideboard") or []):
         if isinstance(raw, dict):
             ref = dict(raw)
             ref["count"] = _count(raw)
@@ -252,7 +253,7 @@ def _text_entries(content: str) -> tuple[List[DeckEntry], bool]:
             continue
 
         count, name, subtitle = _text_line(line)
-        ref = {"name": name or line, "subtitle": subtitle, "count": count}
+        ref: JsonDict = {"name": name or line, "subtitle": subtitle, "count": count}
         entries.append(DeckEntry(section, ref, count))
 
     return entries, secondleader
@@ -265,7 +266,7 @@ def build_deck(content: str, index: CardIndex) -> Deck:
     resolved identity and, when resolution fails, the reason.
     """
     try:
-        data = json.loads(content)
+        data = cast(JsonValue, json.loads(content))
     except json.JSONDecodeError:
         deck_format = "text"
         entries, secondleader = _text_entries(content)

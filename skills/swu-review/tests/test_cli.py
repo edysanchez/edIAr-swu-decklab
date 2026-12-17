@@ -19,7 +19,7 @@ CASE = SYNTHETIC_DECK
 CARD_DB = SYNTHETIC_CARD_DB
 
 
-def run(*args):
+def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), *map(str, args)],
         cwd=str(REPO_ROOT),
@@ -29,7 +29,7 @@ def run(*args):
 
 
 class CliTest(unittest.TestCase):
-    def test_json_to_stdout_is_pure_json(self):
+    def test_json_to_stdout_is_pure_json(self) -> None:
         result = run(CASE, "--card-db", CARD_DB, "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
@@ -38,7 +38,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(data["schema_version"], "0.2.0")
         self.assertEqual(data["composition"]["n"], 50)
 
-    def test_writes_json_and_report_files(self):
+    def test_writes_json_and_report_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "analysis.json"
             report_path = Path(tmp) / "report.md"
@@ -59,14 +59,14 @@ class CliTest(unittest.TestCase):
             self.assertIn("## Provenance", report)
             self.assertIn("## Draw odds", report)
 
-    def test_max_round_limits_draw_odds(self):
+    def test_max_round_limits_draw_odds(self) -> None:
         result = run(CASE, "--card-db", CARD_DB, "--json", "--max-round", "2")
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(data["draw_odds"]["rounds"], [0, 1, 2])
         self.assertEqual(len(data["draw_odds"]["per_card"][0]["p"]), 3)
 
-    def test_illegal_deck_still_produces_json(self):
+    def test_illegal_deck_still_produces_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             deck = json.loads(CASE.read_text(encoding="utf-8"))
             deck["deck"][0]["id"] = "HMW_999"
@@ -79,13 +79,13 @@ class CliTest(unittest.TestCase):
             self.assertFalse(data["legality"]["ok"])
             self.assertEqual(len(data["deck"]["unresolved"]), 1)
 
-    def test_missing_deck_fails_cleanly(self):
+    def test_missing_deck_fails_cleanly(self) -> None:
         result = run(REPO_ROOT / "does-not-exist.json", "--card-db", CARD_DB, "--json")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("does-not-exist.json", result.stderr)
 
-    def test_both_streams_to_stdout_is_rejected(self):
+    def test_both_streams_to_stdout_is_rejected(self) -> None:
         result = run(CASE, "--card-db", CARD_DB, "--json", "--report")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("stdout", result.stderr)

@@ -4,20 +4,25 @@
 import sys
 import unittest
 from pathlib import Path
+from typing import cast
 
 TESTS_DIR = Path(__file__).resolve().parent
 SCRIPTS_DIR = TESTS_DIR.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import fetch_cards  # noqa: E402
+from json_types import JsonDict  # noqa: E402
 
 
 class FetchCardsTest(unittest.TestCase):
-    def test_uses_the_shared_catalogue_path(self):
-        self.assertEqual(fetch_cards.CARD_DB_PATH, "data/swudb/cards_normalized.json")
+    def test_uses_the_shared_catalogue_path(self) -> None:
+        self.assertEqual(
+            cast(str, getattr(fetch_cards, "CARD_DB_PATH")),
+            "data/swudb/cards_normalized.json",
+        )
 
-    def test_normalizes_normal_variants_and_deduplicates(self):
-        data = {
+    def test_normalizes_normal_variants_and_deduplicates(self) -> None:
+        data: dict[str, JsonDict] = {
             "JTL": {
                 "data": [
                     {

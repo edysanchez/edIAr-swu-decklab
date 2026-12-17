@@ -5,6 +5,7 @@ import sys
 import unittest
 from collections import Counter
 from pathlib import Path
+from typing import cast
 
 TESTS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = TESTS_DIR.parent
@@ -14,15 +15,16 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import analysis  # noqa: E402
 import validate_deck  # noqa: E402
+from infrastructure.card_repository import CardData, Identity  # noqa: E402
 
 DOUBLE = ("Synthetic Double Aspect", "")
 LEADER = ("Synthetic Leader", "Prime")
 BASE = ("Synthetic Base", "Endor")
 
-CARD_DB = {
+CARD_DB: dict[Identity, CardData] = {
     LEADER: {"aspects": ["Aggression", "Villainy"], "type": "Leader"},
     BASE: {"aspects": ["Vigilance"], "type": "Base"},
-    DOUBLE: {
+    DOUBLE: cast(CardData, {
         "name": "Synthetic Double Aspect",
         "subtitle": "",
         "set": "HMW",
@@ -41,19 +43,19 @@ CARD_DB = {
         "epicAction": None,
         "doubleSided": False,
         "marketPriceUsd": "1.00",
-    },
+    }),
 }
 
 
 class AspectPenaltyValidationTest(unittest.TestCase):
-    def test_validator_counts_duplicate_icons(self):
+    def test_validator_counts_duplicate_icons(self) -> None:
         total, maximum = validate_deck.calculate_aspect_penalty(
             LEADER, BASE, {DOUBLE: 3}, CARD_DB
         )
         self.assertEqual(total, 6)
         self.assertEqual(maximum, 2)
 
-    def test_analysis_off_aspect_flag_counts_duplicate_icons(self):
+    def test_analysis_off_aspect_flag_counts_duplicate_icons(self) -> None:
         card = CARD_DB[DOUBLE]
         one_source = analysis._sheet(
             DOUBLE, card, "main", 1, Counter({"Aggression": 1})

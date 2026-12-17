@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict, cast
 from unittest import mock
 
 FACTORY_DIR = Path(__file__).resolve().parents[1]
@@ -15,16 +16,29 @@ sys.path.insert(0, str(FACTORY_DIR))
 
 import oracle  # noqa: E402
 
+if TYPE_CHECKING:
+    from json_types import JsonDict, JsonValue
+
+
+class OracleResult(TypedDict, total=False):
+    status: str
+    error: str
+
+
+class OraclePayload(TypedDict, total=False):
+    status: str
+    results: list[OracleResult]
+
 
 class OracleMutationTests(unittest.TestCase):
-    def deck(self) -> dict:
-        return {
+    def deck(self) -> JsonDict:
+        return cast("JsonDict", {
             "mainDeck": [
                 {"count": 1, "card": {"type": {"name": "Leader"}}},
                 {"count": 3, "card": {"type": {"name": "Unit"}}},
             ],
             "sideboard": [],
-        }
+        })
 
     def test_set_leader_count(self) -> None:
         deck = oracle.apply_mutation(
@@ -67,7 +81,10 @@ class OracleMutationTests(unittest.TestCase):
         self.assertEqual(
             sum(entry["count"] for entry in deck["sideboard"]), 10
         )
-        self.assertEqual(deck["mainDeck"][0]["card"]["type"]["name"], "Leader")
+        entry = cast("list[JsonDict]", deck["mainDeck"])[0]
+        card = cast("JsonDict", entry["card"])
+        card_type = cast("JsonDict", card["type"])
+        self.assertEqual(card_type["name"], "Leader")
 
     def test_add_secondleader(self) -> None:
         deck = oracle.apply_mutation(
@@ -121,11 +138,11 @@ class OracleRunnerTests(unittest.TestCase):
             json.dumps({"mainDeck": []}), encoding="utf-8"
         )
 
-    def payload(self, case: dict) -> dict:
-        return {"fixture": "fixture.json", "cases": [case]}
+    def payload(self, case: JsonDict) -> JsonDict:
+        return cast("JsonDict", {"fixture": "fixture.json", "cases": [case]})
 
-    def case(self, **overrides: object) -> dict:
-        case = {
+    def case(self, **overrides: JsonValue) -> JsonDict:
+        case = cast("JsonDict", {
             "id": "case",
             "description": "test case",
             "mutation": {"type": "add_secondleader", "value": "ASH_011"},
@@ -134,11 +151,11 @@ class OracleRunnerTests(unittest.TestCase):
                 "analyze.legality.ok": False,
             },
             "source": "docs/rules.md",
-        }
+        })
         case.update(overrides)
         return case
 
-    def run_cases(self, payload: dict) -> tuple[int, dict]:
+    def run_cases(self, payload: JsonDict) -> tuple[int, OraclePayload]:
         path = self.cases_dir / "cases.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
         buf = io.StringIO()
@@ -154,7 +171,7 @@ class OracleRunnerTests(unittest.TestCase):
             contextlib.redirect_stdout(buf),
         ):
             code = oracle.run_oracle_cases(path, self.root, as_json=True)
-        return code, json.loads(buf.getvalue())
+        return code, cast("OraclePayload", json.loads(buf.getvalue()))
 
     def test_pass_case(self) -> None:
         code, payload = self.run_cases(self.payload(self.case()))
@@ -288,13 +305,17 @@ class OracleRunnerTests(unittest.TestCase):
 
 
 class OracleFixtureTests(unittest.TestCase):
-    def ref(self, entry: dict) -> dict:
-        card = entry["card"]
-        code = card["expansion"]["code"]
+    def ref(self, entry: JsonDict) -> JsonDict:
+        card = cast("JsonDict", entry["card"])
+        expansion = cast("JsonDict", card["expansion"])
+        code = expansion["code"]
         number = str(card["cardNumber"])
         if number.isdigit():
             number = f"{int(number):03d}"
-        return {"id": f"{code}_{number}", "count": int(entry.get("count", 1))}
+        return {
+            "id": f"{code}_{number}",
+            "count": int(cast(int, entry.get("count", 1))),
+        }
 
     def test_swudb_fixture_matches_the_case_fixture(self) -> None:
         case_fixture = (

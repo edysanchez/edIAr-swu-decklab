@@ -205,6 +205,7 @@ class ConfigTests(unittest.TestCase):
     def test_configured_select_codes_are_categorised(self) -> None:
         config = factory_config.load_config(FACTORY_DIR.parent)
         command = config.quality.advisory_command
+        assert command is not None
         selectors = command[command.index("--select") + 1].split(",")
         for selector in selectors:
             with self.subTest(selector=selector):
@@ -851,10 +852,12 @@ class MainTests(unittest.TestCase):
 
     def test_tracked_quality_config_and_baseline(self) -> None:
         config = factory_config.load_config(FACTORY_DIR.parent)
-        self.assertEqual(config.quality.advisory_command[0], "{python}")
-        baseline = quality.load_baseline(
-            FACTORY_DIR.parent / config.quality.baseline
-        )
+        command = config.quality.advisory_command
+        assert command is not None
+        self.assertEqual(command[0], "{python}")
+        baseline_name = config.quality.baseline
+        assert baseline_name is not None
+        baseline = quality.load_baseline(FACTORY_DIR.parent / baseline_name)
         self.assertEqual(baseline.total, 49)
         self.assertEqual(baseline.import_sorting, 9)
         self.assertEqual(baseline.complexity, 40)

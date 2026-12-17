@@ -4,8 +4,8 @@
 this page.
 
 - Last updated: 2026-12-17.
-- Verified commit: `e64f6de` (`main`).
-- Last validation: main CI on `e64f6de`; local `factory check` **9/9** with
+- Verified commit: `aab9f5b` (`main`).
+- Last validation: main CI on `aab9f5b`; local `factory check` **9/9** with
   `.[dev]` installed and no waiver on 2026-12-17.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46), typing-evals-runner (#47), eval-typing-followups intake (#48), typing-evals-runner closeout (#49), factory explicit-Any follow-up intake (#50), enable-disallow-any-explicit (#51) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46), typing-evals-runner (#47), eval-typing-followups intake (#48), typing-evals-runner closeout (#49), factory explicit-Any follow-up intake (#50), enable-disallow-any-explicit (#51), enable-disallow-any-explicit closeout (#52), typing-product-tests (#53) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -43,6 +43,8 @@ this page.
 | #49 `docs/typing-evals-runner-closeout` | merged | Close `typing-evals-runner` |
 | #50 `docs/typing-factory-followup-intake` | merged | Queue `typing-factory-explicit-any` |
 | #51 `factory/enable-disallow-any-explicit` | merged | Enable `disallow_any_explicit`; zero Any in `skills/swu-review` |
+| #52 `docs/enable-disallow-any-explicit-closeout` | merged | Close `enable-disallow-any-explicit` |
+| #53 `factory/typing-product-tests` | merged | Type `skills/swu-review/tests` under strict mypy; remove stale fixture |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
@@ -71,6 +73,7 @@ this page.
 | `eval-json-validation` | later, T2 | Runtime validation for malformed eval manifest/trigger/results JSON |
 | `shared-json-types-runtime` | later, T1 | Runtime-importable shared JSON types without path side effects |
 | `typing-factory-explicit-any` | later, T1 | Remove explicit Any from eight factory modules and drop the pyproject waiver |
+| `dead-code-detector` | later, T1 | Evaluate a Python dead-code detector (Vulture), false positives and advisory baseline |
 
 ## Counts
 

@@ -211,6 +211,25 @@
       "notes": "Advisory process item; human decides. Reviewers must not run fetch scripts or mutate the repo: during typing-clis-fetchers a reviewer ran fetch_cards.py --help and refreshed gitignored data/swudb through the symlink."
     },
     {
+      "id": "dead-code-detector",
+      "title": "Evaluate a Python dead-code detector",
+      "status": "ready",
+      "priority": "later",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Evaluate and, if accepted, add a static dead-code detector (for example Vulture) as dev-only advisory tooling for the tracked Python tree. Capture findings and dynamic-pattern false positives (tests, hooks, dynamic imports), decide advisory versus blocking, and if adopted pin the tool, whitelist and baseline.",
+      "acceptance": [
+        "a decision is recorded on whether to adopt a dead-code detector and whether it is advisory or blocking",
+        "the evaluation records representative findings and false positives on this repo",
+        "if adopted, the dev dependency, command, whitelist and baseline are documented and wired without changing product runtime dependencies",
+        "no product behavior change and factory check remains 9/9"
+      ],
+      "oracle": [],
+      "source": "user request after typing-product-tests, 2026-12-17",
+      "notes": "Deferred follow-up from reviewing the stale tests/fixtures/repositories.py removal; Vulture is the leading candidate. Python dynamic patterns require a whitelist/baseline before any gate, and no blocking CI gate is added without a human decision. Priority and tier are proposals for intake approval."
+    },
+    {
       "id": "fetch-payload-validation",
       "title": "Validate fetched card and deck payload shapes at runtime",
       "status": "ready",

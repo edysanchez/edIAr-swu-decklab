@@ -15,7 +15,7 @@ Anything else raises :class:`UnresolvedCard`. The resolver never invents a card.
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple, cast
 
-from infrastructure.card_repository import CardData
+from domain.card_repository import CardData
 
 
 class UnresolvedCard(Exception):

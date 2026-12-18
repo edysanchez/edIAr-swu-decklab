@@ -12,7 +12,7 @@ service — silently reported a penalty of 0 for every deck.
 
 from typing import Dict, List, Optional
 
-from infrastructure.card_repository import CardData, CardRepository, Identity
+from domain.card_repository import CardData, CardRepository, Identity
 
 
 class CardDBRepository(CardRepository):

@@ -27,7 +27,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import cardmarket  # noqa: E402  (fails first: RED)
 from analysis import AnalysisDocument  # noqa: E402
-from infrastructure.card_repository import CardData, Identity  # noqa: E402
+from domain.card_repository import CardData, Identity  # noqa: E402
 
 FIXTURES_DIR = TESTS_DIR / "fixtures"
 CASE = SYNTHETIC_DECK

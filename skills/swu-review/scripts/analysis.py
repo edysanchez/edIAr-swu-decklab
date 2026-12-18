@@ -40,10 +40,17 @@ import deck_model as dm
 import swu_cards as sc
 from card_resolver import CardIndex, Resolved
 from cardmarket import CardmarketIndex, PriceDeck
+from domain.card_repository import CardData, CardRepository
 from domain.services.aspect_penalty_service import AspectPenaltyResult, AspectPenaltyService
+from domain.services.legality_policy import (
+    LegalityCheck as LegalityCheck,
+)
+from domain.services.legality_policy import (
+    LegalityPolicy,
+    LegalityVerdict,
+)
 from draw_odds import p_at_least_one
 from infrastructure.card_db_repository import CardDBRepository
-from infrastructure.card_repository import CardData, CardRepository
 from json_types import JsonDict
 
 ZONE_ORDER = {"leader": 0, "base": 1, "main": 2}
@@ -132,17 +139,7 @@ class CardSheet(TypedDict):
     flags: CardFlags
 
 
-class LegalityCheck(TypedDict):
-    id: str
-    ok: bool
-    detail: str
-
-
-class LegalityDraft(TypedDict):
-    ok: bool
-    errors: List[str]
-    warnings: List[str]
-    checks: List[LegalityCheck]
+LegalityDraft = LegalityVerdict
 
 
 class LegalityResult(LegalityDraft):
@@ -443,150 +440,6 @@ def _sheet(
             "no_price": not has_price,
             "unresolved_text": text is None,
         },
-    }
-
-
-def _zone_check(
-    zone: str,
-    resolved: Optional[Resolved],
-    counts: List[int],
-) -> Tuple[bool, str]:
-    """Return (ok, detail) for "exactly one leader/base, count 1"."""
-    if not counts:
-        return False, f"No {zone} found or {zone} could not be resolved"
-    if len(counts) > 1:
-        return False, f"Exactly one {zone} required (found {len(counts)} entries)"
-    if counts[0] != 1:
-        return False, f"Exactly one {zone} required (found count {counts[0]})"
-    if resolved is None:
-        return False, f"{zone.capitalize()} could not be resolved"
-    return True, f"Exactly one {zone}"
-
-
-def _legality(
-    leader: Optional[Resolved],
-    base: Optional[Resolved],
-    main_counts: "Counter[Tuple[str, str]]",
-    side_counts: "Counter[Tuple[str, str]]",
-    unresolved: List[UnresolvedEntry],
-    card_db: Dict[Tuple[str, str], CardData],
-    deck: dm.Deck,
-) -> LegalityDraft:
-    errors: List[str] = []
-    warnings: List[str] = []
-    checks: List[LegalityCheck] = []
-
-    def check(check_id: str, ok: bool, detail: str) -> None:
-        checks.append({"id": check_id, "ok": ok, "detail": detail})
-        if not ok:
-            errors.append(detail)
-
-    check(
-        "unresolved",
-        not unresolved,
-        f"{len(unresolved)} unresolved card reference(s)" if unresolved else "All card references resolved",
-    )
-
-    leader_counts = [entry.count for entry in deck.leaders]
-    base_counts = [entry.count for entry in deck.bases]
-    leader_ok, leader_detail = _zone_check("leader", leader, leader_counts)
-    base_ok, base_detail = _zone_check("base", base, base_counts)
-    check("leader", leader_ok, leader_detail)
-    check("base", base_ok, base_detail)
-    check(
-        "secondleader",
-        not deck.secondleader,
-        "No secondleader field"
-        if not deck.secondleader
-        else "secondleader is not legal in Premier",
-    )
-    if leader is None:
-        leader_type_ok = True
-        leader_type_detail = "Not checked: no leader"
-    elif leader.card.get("type") == "Leader":
-        leader_type_ok = True
-        leader_type_detail = "Leader slot contains a Leader"
-    else:
-        leader_type_ok = False
-        leader_type_detail = "Leader slot does not contain a Leader"
-    check("leader_type", leader_type_ok, leader_type_detail)
-
-    if base is None:
-        base_type_ok = True
-        base_type_detail = "Not checked: no base"
-    elif base.card.get("type") == "Base":
-        base_type_ok = True
-        base_type_detail = "Base slot contains a Base"
-    else:
-        base_type_ok = False
-        base_type_detail = "Base slot does not contain a Base"
-    check("base_type", base_type_ok, base_type_detail)
-
-    bad_main = [key for key in main_counts if card_db[key].get("type") in ("Leader", "Base")]
-    check(
-        "main_zone",
-        not bad_main,
-        "Draw deck contains no leader or base" if not bad_main
-        else f"Leader or base in draw deck: {', '.join(_identity(k) for k in bad_main)}",
-    )
-
-    bad_side = [key for key in side_counts if card_db[key].get("type") in ("Leader", "Base")]
-    check(
-        "sideboard_zone",
-        not bad_side,
-        "Sideboard contains no leader or base" if not bad_side
-        else f"Leader or base in sideboard: {', '.join(_identity(k) for k in bad_side)}",
-    )
-
-    n = sum(main_counts.values())
-    side_n = sum(side_counts.values())
-    check("deck_size", n >= 50, f"Draw deck must be at least 50 cards (found: {n})")
-    check("sideboard_size", side_n <= 10, f"Sideboard must be at most 10 cards (found: {side_n})")
-
-    leader_key = leader.key if leader else None
-    base_key = base.key if base else None
-    combined = Counter(main_counts)
-    combined.update(side_counts)
-    over = [
-        (key, count) for key, count in combined.items()
-        if key not in (leader_key, base_key) and count > 3
-    ]
-    check(
-        "copy_limit",
-        not over,
-        "All identities within 3 copies" if not over
-        else "; ".join(f"{_identity(k)} has {c} copies (max 3)" for k, c in sorted(over)),
-    )
-
-    bad_sets = [
-        key for key in combined
-        if card_db[key].get("set") not in C.PREMIER_SETS
-    ]
-    check(
-        "premier_sets",
-        not bad_sets,
-        "All cards from Premier sets" if not bad_sets
-        else f"Non-Premier cards: {', '.join(_identity(k) for k in bad_sets)}",
-    )
-
-    suspended_keys = set(combined)
-    if leader:
-        suspended_keys.add(leader.key)
-    if base:
-        suspended_keys.add(base.key)
-    suspended = [key for key in suspended_keys if key in C.SUSPENDED]
-    check(
-        "suspended",
-        not suspended,
-        "No suspended cards" if not suspended
-        else f"Suspended cards: {', '.join(_identity(k) for k in suspended)}",
-    )
-
-    return {
-        "ok": not errors,
-        "errors": errors,
-        "warnings": warnings,
-        "checks": checks,
     }
 
 
@@ -1059,10 +912,17 @@ def build_analysis(
 
     n = sum(main_counts.values())
     db = _db_meta(card_db_path, card_db)
+    policy = LegalityPolicy(
+        card_repository,
+        premier_sets=C.PREMIER_SETS,
+        suspended=C.SUSPENDED,
+    )
+    verdict = policy.evaluate(model)
     legality: LegalityResult = {
-        **_legality(
-            leader, base, main_counts, side_counts, unresolved, card_db, model
-        ),
+        "ok": verdict["ok"],
+        "errors": verdict["errors"],
+        "warnings": verdict["warnings"],
+        "checks": verdict["checks"],
         "aspect_penalty": _aspect_penalty(
             leader, base, main_counts, card_repository
         ),

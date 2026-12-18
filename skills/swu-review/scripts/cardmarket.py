@@ -38,7 +38,7 @@ from typing import Dict, List, Optional, Set, SupportsFloat, Tuple, TypedDict, c
 
 import constants as C
 import swu_cards as sc
-from infrastructure.card_repository import CardData
+from domain.card_repository import CardData
 
 GAME_ID = C.CARDMARKET_GAME_ID
 SET_EXPANSIONS = {

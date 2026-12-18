@@ -8,7 +8,7 @@ only see canonical values.
 
 from typing import List, Mapping, Optional
 
-from infrastructure.card_repository import CardData
+from domain.card_repository import CardData
 
 
 def _as_str(value: object) -> str:

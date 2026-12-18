@@ -13,8 +13,8 @@ from typing import Dict, List, Optional, Tuple, TypedDict, cast
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from domain.card_repository import CardData, Identity  # noqa: E402
 from infrastructure.card_normalizer import normalize_card_data  # noqa: E402
-from infrastructure.card_repository import CardData, Identity  # noqa: E402
 from json_types import JsonDict, JsonValue  # noqa: E402
 
 

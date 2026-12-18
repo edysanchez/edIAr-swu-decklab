@@ -5,8 +5,8 @@ Tests all announced formats and reprint grouping
 """
 
 import json
-import sys
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 

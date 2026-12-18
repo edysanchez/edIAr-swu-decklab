@@ -3,10 +3,10 @@
 **Volatile snapshot. Not merge evidence.** The 101 guide does not depend on
 this page.
 
-- Last updated: 2026-12-17.
-- Verified commit: `ec50c37` (`main`).
-- Last validation: main CI on `ec50c37`; local `factory check` **9/9** with
-  `.[dev]` installed and no waiver on 2026-12-17.
+- Last updated: 2026-12-18.
+- Verified commit: `2b8b953` (`main`).
+- Last validation: main CI on `2b8b953`; local `factory check` **9/9** with
+  `.[dev]` installed and no waiver on 2026-12-18.
 - Owner: `@edysanchez` (repository maintainer).
 - Update trigger: merge, freeze, PR state change or scope change.
 - Stale after: 7 days without validation, or immediately when a listed PR
@@ -17,7 +17,7 @@ this page.
 
 | Ref | State | Scope |
 |---|---|---|
-| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46), typing-evals-runner (#47), eval-typing-followups intake (#48), typing-evals-runner closeout (#49), factory explicit-Any follow-up intake (#50), enable-disallow-any-explicit (#51), enable-disallow-any-explicit closeout (#52), typing-product-tests (#53), dead-code-detector intake (#54), typing-product-tests closeout (#55), typing-factory-tests (#56) |
+| `main` | merged | Factory core (#10), SWU integration (#12), P0-2 parity (#13), hardening (#14), docs contract (#15), closeout (#17), Dependabot (#18), metrics contract (#19), agent contract (#21), config seam (#22), modularize (#24), quality ratchet (#26), quality invocation (#28), per-category ratchet (#29), closeout (#30), skill-evals intake (#31), skill-evals pilot (#32), skill-description intake (#33), skill-evals closeout (#34), Dependabot (#35), skill-description (#36), typing-resolver-cardmarket (#38), typing-analysis (#40), typing-render-report (#42), typing-render-report closeout (#43), typing-clis-fetchers (#44), typing follow-ups intake (#45), typing-clis-fetchers closeout (#46), typing-evals-runner (#47), eval-typing-followups intake (#48), typing-evals-runner closeout (#49), factory explicit-Any follow-up intake (#50), enable-disallow-any-explicit (#51), enable-disallow-any-explicit closeout (#52), typing-product-tests (#53), dead-code-detector intake (#54), typing-product-tests closeout (#55), typing-factory-tests (#56), typing-factory-tests closeout (#57), analyze-deck-standalone (#58) |
 | #21 `docs/agent-contract` | merged | Agent playbook, task template and `AGENTS.md` section |
 | #22 `factory/factory-config` | merged | `.factory.toml` + `factory/config.py`; product paths out of the core |
 | #24 `factory/factory-modularize` | merged | Factory split into modules; 176 factory tests |
@@ -48,6 +48,8 @@ this page.
 | #54 `docs/dead-code-detector-intake` | merged | Queue `dead-code-detector` |
 | #55 `docs/typing-product-tests-closeout` | merged | Close `typing-product-tests` |
 | #56 `factory/typing-factory-tests` | merged | Type `factory/tests` under strict mypy |
+| #57 `docs/typing-factory-tests-closeout` | merged | Close `typing-factory-tests` |
+| #58 `factory/analyze-deck-standalone` | merged | Fix `analyze_deck.py` standalone imports and add regression test |
 | `factory-config` | done | Move product check paths into config (P2-13) |
 | `factory-modularize` | done | Split the factory core into modules |
 | `quality-ratchet` | done | Advisory baseline check with CI parity |
@@ -63,6 +65,7 @@ this page.
 | `enable-disallow-any-explicit` | done | Enable `disallow_any_explicit`; zero explicit Any in `skills/swu-review` |
 | `typing-product-tests` | done | Type `skills/swu-review/tests` under strict mypy; remove dead fixture |
 | `typing-factory-tests` | done | Type `factory/tests` under strict mypy; add to mypy files |
+| `analyze-deck-standalone` | done | Fix `analyze_deck.py` standalone imports; synthetic regression test |
 | `legality-policy` | ready, next | One LegalityPolicy follow-up (P1-20) |
 
 ## Queued follow-ups (2026-12-16 intake)
@@ -70,7 +73,6 @@ this page.
 | Item | Priority / tier | Scope |
 |---|---|---|
 | `mypy-all-code` | later, T1 | Make mypy cover every tracked `.py`; align CI/factory check; add drift guard (blocked on typing items) |
-| `analyze-deck-standalone` | next, T1 | Fix `analyze_deck.py` standalone `sys.path` bug and add a test |
 | `council-quick-review` | later, T1 | Evaluate/document quick council review for code changes |
 | `fetch-payload-validation` | later, T2 | Runtime validation for malformed fetched card/deck payloads |
 | `eval-json-validation` | later, T2 | Runtime validation for malformed eval manifest/trigger/results JSON |
@@ -82,8 +84,8 @@ this page.
 
 | Ref | Factory tests | Product tests |
 |---|---:|---:|
-| `main` | 238 | 126 |
-| #56 (merged) | 238 | 126 |
+| `main` | 238 | 127 |
+| #58 (merged) | 238 | 127 |
 
 ## Oracle
 
@@ -95,26 +97,26 @@ this page.
 
 ## Next
 
-1. Start `analyze-deck-standalone` (T1, next): fix the standalone
-   `analyze_deck.py` import path and add a subprocess regression test.
+1. Start `legality-policy` (T3, next): share one `LegalityPolicy` between
+   `validate_deck` and `analysis` with no behaviour change; the 4/4 frozen
+   oracle cases are the merge gate.
 2. Continue the typing cleanup sequence with `typing-factory-explicit-any`
    (later, T1): remove explicit Any from the eight factory modules and drop the
    pyproject waiver; then `mypy-all-code` can cover every tracked Python file.
-3. `legality-policy` (T3) remains the next product item.
-4. `council-quick-review` (later, T1) evaluates always-on quick council review;
+3. `council-quick-review` (later, T1) evaluates always-on quick council review;
    `dead-code-detector` (later, T1) evaluates an advisory dead-code detector;
    `fetch-payload-validation` and `eval-json-validation` (later, T2) handle
    malformed payload validation; `shared-json-types-runtime` (later, T1) is
    deferred.
-5. Formalize SF-4: classify `SKILL.md`/frontmatter changes as T2 and record the
+4. Formalize SF-4: classify `SKILL.md`/frontmatter changes as T2 and record the
    eval evidence rule in the vocabulary and PR template.
-6. Single-card factual lookup and advice remain out of scope for now; when
+5. Single-card factual lookup and advice remain out of scope for now; when
    supported, a future item widens the description and revisits the trigger set.
-7. Open `factory-evals` only if the skill pilot is useful; do not queue both
+6. Open `factory-evals` only if the skill pilot is useful; do not queue both
    eval items now.
-8. Deferred until after the evals: publish the advisory comment only when the
+7. Deferred until after the evals: publish the advisory comment only when the
    ratchet fails (`factory-quality-publish`), and the Ruff cleanup if wanted.
-9. `suspension-fail-closed` remains blocked on a T3 oracle case.
+8. `suspension-fail-closed` remains blocked on a T3 oracle case.
 
 ## Not in the status
 

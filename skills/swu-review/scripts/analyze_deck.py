@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Dict, TypedDict, Tuple
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import deck_model as dm
 import swu_cards as sc
@@ -37,9 +38,15 @@ class AnalyzeSummary(TypedDict):
     coverage: float
 
 
-def analyze_deck(deck_path: str | Path, verbose: bool = True) -> AnalyzeSummary:
+def analyze_deck(
+    deck_path: str | Path,
+    verbose: bool = True,
+    card_db_path: str | Path | None = None,
+) -> AnalyzeSummary:
     try:
-        card_db = sc.load_swu_cards()
+        card_db = sc.load_swu_cards(
+            Path(card_db_path) if card_db_path is not None else None
+        )
     except FileNotFoundError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
@@ -221,9 +228,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description='Analyze SWU Premier deck')
     parser.add_argument('deck', help='Path to deck file')
     parser.add_argument('--json', action='store_true', help='Output as JSON')
+    parser.add_argument(
+        '--card-db',
+        default=None,
+        help='Path to cards_normalized.json (defaults to data/swudb/).',
+    )
     args = parser.parse_args()
     
-    result = analyze_deck(args.deck, verbose=not args.json)
+    result = analyze_deck(
+        args.deck,
+        verbose=not args.json,
+        card_db_path=args.card_db,
+    )
     
     if args.json:
         print(json.dumps(result, indent=2))

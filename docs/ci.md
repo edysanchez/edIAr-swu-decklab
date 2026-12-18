@@ -84,10 +84,11 @@ Current snapshot — 2026-12-18:
   `PLR0913`, `PLR0915`). The run summary shows the counts; the full list is in
   the step log and in a sticky PR comment. Both come from `quality.py
   --findings`, and the summary line comes from `quality.py --summary-line`.
-  The Ruff select list lives in `.factory.toml`; the category map lives in
-  `factory/quality.py`, so register a new code in the map before adding it to
-  `--select`. The ratchet is per-category: it fails if either category is
-  above `factory/quality-baseline.json`; uncategorised codes are ERROR.
+  The advisory Ruff select list lives in `.factory.toml` (the blocking select
+  lives in `pyproject.toml`); the category map lives in `factory/quality.py`,
+  so register a new code in the map before adding it to `--select`. The ratchet
+  is per-category: it fails if either category is above
+  `factory/quality-baseline.json`; uncategorised codes are ERROR.
   `import_sorting: 0` remains in the baseline as a second guard alongside the
   blocking `I` lint rules.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and

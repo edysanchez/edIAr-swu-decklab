@@ -7,10 +7,10 @@ Card database only, no meta.
 
 import json
 import sys
-from pathlib import Path
 from collections import Counter
 from decimal import Decimal
-from typing import Dict, TypedDict, Tuple
+from pathlib import Path
+from typing import Dict, Tuple, TypedDict
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))

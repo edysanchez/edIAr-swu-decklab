@@ -858,8 +858,8 @@ class MainTests(unittest.TestCase):
         baseline_name = config.quality.baseline
         assert baseline_name is not None
         baseline = quality.load_baseline(FACTORY_DIR.parent / baseline_name)
-        self.assertEqual(baseline.total, 49)
-        self.assertEqual(baseline.import_sorting, 9)
+        self.assertEqual(baseline.total, 40)
+        self.assertEqual(baseline.import_sorting, 0)
         self.assertEqual(baseline.complexity, 40)
 
 if __name__ == "__main__":

@@ -9,11 +9,11 @@ Deduplicates by name + subtitle identity.
 
 import json
 import sys
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional, cast
-from urllib.request import urlopen, Request
-from urllib.error import URLError, HTTPError
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from constants import CARD_DB_PATH
 from json_types import JsonDict

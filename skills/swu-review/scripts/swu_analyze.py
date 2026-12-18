@@ -22,10 +22,10 @@ from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from analysis import build_analysis  # noqa: E402
-from render_report import render_report  # noqa: E402
 import cardmarket  # noqa: E402
+from analysis import build_analysis  # noqa: E402
 from json_types import JsonDict  # noqa: E402
+from render_report import render_report  # noqa: E402
 
 STDOUT = "-"
 

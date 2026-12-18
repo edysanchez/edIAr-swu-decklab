@@ -8,7 +8,7 @@ that only deterministic, offline checks can become required.
 | Workflow | Trigger | Gate | What it does |
 |---|---|---|---|
 | `tests` | push to `main`, PR to `main` | Required | Data-free `unittest` suite, factory tooling tests, coverage report, no tracked card data |
-| `quality` | push to `main`, PR to `main` | Ruff minimal required; import sorting and complexity advisory with a ratchet; mypy strict required for `domain/` + `infrastructure/`, `scripts/` and `factory/*.py` | Lint, ratchet and type checks |
+| `quality` | push to `main`, PR to `main` | Ruff (`E4`, `E7`, `E9`, `F`, `I`) required; complexity advisory with a ratchet; mypy strict required for `domain/` + `infrastructure/`, `scripts/` and `factory/*.py` | Lint, ratchet and type checks |
 | `docs` | PR to `main`; weekly schedule; manual | Local links on PR; external links on schedule | Markdown link check |
 | `live-data` | Weekly schedule; manual | Never a PR gate | Fetch the real catalogue and run the Poggle contract test |
 
@@ -72,22 +72,24 @@ python3 -m unittest discover -s skills/swu-review/tests -p 'test_poggle_golden.p
 
 ## Baselines
 
-Current snapshot — 2026-12-15:
+Current snapshot — 2026-12-18:
 
-- **Tests:** 118 product tests; 13 Poggle skips without `data/`.
+- **Tests:** 127 product tests; 13 Poggle skips without `data/`.
 - **Factory tests:** 238 tooling tests; they need no card data.
 - **Coverage:** not enforced; run `python3 -m coverage report -m` for the
   current value.
-- **Ruff:** clean with `E4`, `E7`, `E9` and `F`.
-- **Ruff advisory:** 49 findings: 9 import-sorting and 40 complexity
-  (`C90`, `PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`). The run summary shows
-  the counts; the full list is in the step log and in a sticky PR comment. Both
-  come from `quality.py --findings`, and the summary line comes from
-  `quality.py --summary-line`. The Ruff select list lives in `.factory.toml`;
-  the category map lives in `factory/quality.py`, so register a new code in the
-  map before adding it to `--select`. The ratchet is per-category: it fails if
-  either category is above `factory/quality-baseline.json`; uncategorised codes
-  are ERROR.
+- **Ruff:** clean with `E4`, `E7`, `E9`, `F` and `I` (import sorting is
+  blocking).
+- **Ruff advisory:** 40 complexity findings (`C90`, `PLR0911`, `PLR0912`,
+  `PLR0913`, `PLR0915`). The run summary shows the counts; the full list is in
+  the step log and in a sticky PR comment. Both come from `quality.py
+  --findings`, and the summary line comes from `quality.py --summary-line`.
+  The Ruff select list lives in `.factory.toml`; the category map lives in
+  `factory/quality.py`, so register a new code in the map before adding it to
+  `--select`. The ratchet is per-category: it fails if either category is
+  above `factory/quality-baseline.json`; uncategorised codes are ERROR.
+  `import_sorting: 0` remains in the baseline as a second guard alongside the
+  blocking `I` lint rules.
 - **mypy:** clean and strict on `domain/`, `infrastructure/`, `scripts/` and
   `factory/*.py`.
 - **Links:** all tracked Markdown local links resolve.
@@ -119,9 +121,9 @@ action majors (`actions/checkout@v7`, `actions/setup-python@v7`).
 
 ## Not in the pipeline yet
 
-- `I` (import sorting) and complexity are advisory but ratcheted. The next ruff
-  phase fixes the import order in one commit and makes `I` blocking; after
-  that, add `B`, `UP`, `SIM`, `C4`, `RUF`, then make complexity blocking.
+- Complexity rules are advisory but ratcheted. After import sorting moved into
+  blocking `ruff check .`, add `B`, `UP`, `SIM`, `C4`, `RUF`, then make
+  complexity blocking.
 - `ruff format --check` — needs a dedicated formatting commit first.
 - Removing `Any` from the JSON/card boundaries — the next typing ratchet.
 - A coverage threshold — the suite still skips the real-data contract.

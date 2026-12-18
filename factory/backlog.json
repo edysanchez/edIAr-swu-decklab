@@ -192,6 +192,26 @@
       "notes": "Pre-existing bug, separate from the type-only typing items. Use a synthetic fixture/card DB so the test needs no network or card text."
     },
     {
+      "id": "ruff-import-sorting-cleanup",
+      "title": "Clean up Ruff import-sorting advisory findings",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Fix the 9 Ruff I001 import-sorting advisory findings in 8 files under skills/swu-review/scripts (analysis.py has two blocks) and lower factory/quality-baseline.json import_sorting to 0 (total 40), keeping complexity findings untouched and changing no behavior.",
+      "acceptance": [
+        "ruff check . --select I reports zero findings",
+        "factory/quality-baseline.json records import_sorting 0 and total 40 with complexity 40 unchanged",
+        "all 127 product tests and 238 factory tests pass with no behavior or assertion changes",
+        "import ordering after sys.path inserts is reviewed and side-effect order is preserved",
+        "factory check is 9/9"
+      ],
+      "oracle": [],
+      "source": "user request after analyze-deck-standalone closeout, 2026-12-18; Ruff advisory review",
+      "notes": "Mechanical T1 cleanup before legality-policy. Keep complexity cleanup (40 findings) deferred until after legality-policy and typing-factory-explicit-any; do not mix unrelated Ruff rules or add noqa suppressions."
+    },
+    {
       "id": "council-quick-review",
       "title": "Evaluate a quick council review for code changes",
       "status": "ready",

@@ -15,7 +15,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import swu_cards as sc  # noqa: E402
 from card_resolver import CardIndex, UnresolvedCard  # noqa: E402
-from infrastructure.card_repository import CardData, Identity  # noqa: E402
+from domain.card_repository import CardData, Identity  # noqa: E402
 
 
 class CardResolverTest(unittest.TestCase):

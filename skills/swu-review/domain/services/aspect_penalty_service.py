@@ -8,7 +8,7 @@ and easy substitution of the data source in production.
 from collections import Counter
 from typing import Dict, List, Optional, TypedDict
 
-from infrastructure.card_repository import CardRepository, Identity
+from domain.card_repository import CardRepository, Identity
 
 
 class PerCardPenalty(TypedDict):

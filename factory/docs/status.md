@@ -80,7 +80,7 @@ this page.
 | `shared-json-types-runtime` | later, T1 | Runtime-importable shared JSON types without path side effects |
 | `typing-factory-explicit-any` | later, T1 | Remove explicit Any from eight factory modules and drop the pyproject waiver |
 | `dead-code-detector` | later, T1 | Evaluate a Python dead-code detector (Vulture), false positives and advisory baseline |
-| `ruff-import-sorting-cleanup` | next, T1 | Clean up 9 I001 import-sorting advisory findings and lower import_sorting baseline to 0 |
+| `ruff-import-sorting-cleanup` | next, T1 | Clean up 9 I001 import-sorting findings, make I blocking in Ruff lint, and lower import_sorting baseline to 0 |
 
 ## Counts
 
@@ -100,8 +100,8 @@ this page.
 ## Next
 
 1. Start `ruff-import-sorting-cleanup` (T1, next): fix the 9 I001
-   import-sorting advisory findings and lower the `import_sorting` baseline to
-   0.
+   import-sorting findings, add `I` to the blocking Ruff select, update
+   `docs/ci.md`, and lower the `import_sorting` baseline to 0.
 2. Start `legality-policy` (T3, next) after the import-sorting cleanup: share
    one `LegalityPolicy` between `validate_deck` and `analysis` with no
    behaviour change; the 4/4 frozen oracle cases are the merge gate.

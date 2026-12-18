@@ -8,6 +8,7 @@ They are the coverage that survives a clean checkout.
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import cast
@@ -21,6 +22,7 @@ from support import (  # noqa: E402
 )
 
 SKILL_DIR = TESTS_DIR.parent
+REPO_ROOT = SKILL_DIR.parents[1]
 SCRIPTS_DIR = SKILL_DIR / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -95,3 +97,43 @@ class SyntheticCliTest(unittest.TestCase):
         out = json.loads(result.stdout)
         self.assertTrue(out["legality"]["ok"], out["legality"]["errors"])
         self.assertEqual(out["input"]["n"], 50)
+
+    def test_analyze_deck_cli_runs_standalone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_root = Path(tmp)
+            data_dir = temp_root / "data" / "swudb"
+            data_dir.mkdir(parents=True)
+            (data_dir / "cards_normalized.json").write_bytes(
+                SYNTHETIC_CARD_DB.read_bytes()
+            )
+            cases = [
+                (
+                    REPO_ROOT,
+                    [
+                        "skills/swu-review/scripts/analyze_deck.py",
+                        str(SYNTHETIC_DECK),
+                        "--card-db",
+                        str(SYNTHETIC_CARD_DB),
+                        "--json",
+                    ],
+                ),
+                (
+                    temp_root,
+                    [
+                        str(SCRIPTS_DIR / "analyze_deck.py"),
+                        str(SYNTHETIC_DECK),
+                        "--json",
+                    ],
+                ),
+            ]
+            for cwd, argv in cases:
+                with self.subTest(cwd=cwd):
+                    result = subprocess.run(
+                        [sys.executable, *argv],
+                        cwd=cwd,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    out = json.loads(result.stdout)
+                    self.assertEqual(out["n"], 50)

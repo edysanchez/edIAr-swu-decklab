@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the shared Premier LegalityPolicy domain service."""
 
+import os
+import subprocess
 import sys
 import unittest
 from collections.abc import Sequence
@@ -377,6 +379,94 @@ class LegalityPolicyTest(unittest.TestCase):
             ),
         )
 
+    def test_non_positive_resolved_entry_counts_are_not_normalized(
+        self,
+    ) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", "Leader", subtitle="Prime"
+            ),
+            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
+            UNIT_ONE: _card("Unit One"),
+        }
+        for count in (0, -1):
+            with self.subTest(count=count):
+                deck = dm.Deck(
+                    "case",
+                    [
+                        _entry("leader", LEADER, cards[LEADER]),
+                        _entry("base", BASE, cards[BASE]),
+                        _entry(
+                            "main",
+                            UNIT_ONE,
+                            cards[UNIT_ONE],
+                            count=count,
+                        ),
+                    ],
+                )
+                evaluation = _policy(cards).evaluate_detailed(deck)
+                self.assertEqual(
+                    _check(evaluation.verdict, "deck_size")["detail"],
+                    "Draw deck must be at least 50 cards "
+                    f"(found: {count})",
+                )
+                self.assertEqual(
+                    evaluation.details.deck_size_failure, count
+                )
+
+    def test_multiple_suspended_slot_keys_follow_legacy_set_order(
+        self,
+    ) -> None:
+        script = """
+import deck_model as dm
+from card_resolver import Resolved
+from domain.services.legality_policy import LegalityPolicy
+from infrastructure.in_memory_card_repository import InMemoryCardRepository
+
+cards = {}
+entries = []
+for i in range(14):
+    key = (f"Card {i}", "")
+    typ = "Leader" if i < 7 else "Base"
+    card = {"name": key[0], "subtitle": "", "set": "HMW", "type": typ}
+    cards[key] = card
+    zone = "leader" if typ == "Leader" else "base"
+    entries.append(
+        dm.DeckEntry(
+            zone,
+            {"name": key[0], "subtitle": "", "count": 1},
+            1,
+            typ,
+            Resolved(key, card, "key"),
+        )
+    )
+deck = dm.Deck("case", entries)
+evaluation = LegalityPolicy(
+    InMemoryCardRepository(cards), suspended=list(cards)
+).evaluate_detailed(deck)
+print(",".join(detail.name for detail in evaluation.details.suspended))
+"""
+        env = os.environ.copy()
+        env["PYTHONHASHSEED"] = "0"
+        existing_path = env.get("PYTHONPATH")
+        paths = [str(SKILL_DIR), str(SCRIPTS_DIR)]
+        if existing_path:
+            paths.append(existing_path)
+        env["PYTHONPATH"] = os.pathsep.join(paths)
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            result.stdout.strip(),
+            "Card 8,Card 5,Card 3,Card 10,Card 11,Card 2,"
+            "Card 9,Card 13,Card 1,Card 0,Card 6,Card 7,"
+            "Card 12,Card 4",
+        )
+
 
 class ZoneSlotHelpersTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -574,6 +664,19 @@ class ZoneSlotHelpersTest(unittest.TestCase):
             ),
             CountIssue(total=3, entries=2),
         )
+        self.assertEqual(
+            _slot_legacy_count_issue(
+                _ZoneSlot.from_entries(
+                    _BASE_RULE,
+                    [
+                        _entry(
+                            "base", BASE, self.base_card, count=2
+                        )
+                    ],
+                )
+            ),
+            CountIssue(total=2, entries=1),
+        )
 
     def test_slot_type_issues(self) -> None:
         slot = _ZoneSlot.from_entries(
@@ -584,6 +687,23 @@ class ZoneSlotHelpersTest(unittest.TestCase):
             _slot_type_issues(slot),
             (WrongSlotType(found_type="Unit"),),
         )
+        base_slot = _ZoneSlot.from_entries(
+            _BASE_RULE,
+            [_entry("base", UNIT_ONE, self.unit_card)],
+        )
+        self.assertEqual(
+            _slot_type_issues(base_slot),
+            (WrongSlotType(found_type="Unit"),),
+        )
+
+    def test_zone_slot_from_entries_snapshot(self) -> None:
+        slot = _ZoneSlot.from_entries(
+            _LEADER_RULE, [self.leader_entry]
+        )
+        self.assertEqual(slot.entries, (self.leader_entry,))
+        self.assertEqual(slot.counts, (1,))
+        self.assertEqual(slot.keys, frozenset({LEADER}))
+        self.assertEqual(slot.resolved, self.leader_entry.resolved)
 
 
 if __name__ == "__main__":

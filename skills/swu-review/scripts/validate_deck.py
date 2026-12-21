@@ -203,7 +203,7 @@ def validate_deck(
     verdict = evaluation.verdict
     errors = _legacy_errors(evaluation)
     warnings = verdict["warnings"]
-    valid = verdict["ok"]
+    valid = len(errors) == 0
     deck_size = sum(deck_cards.values())
 
     leader_key = _single_identity(leader_entries)

@@ -174,7 +174,7 @@ def _zone_counts(entries: Sequence[DeckEntryView]) -> Counter[Identity]:
     for entry in entries:
         key = entry.identity
         if key is not None:
-            counts[key] += max(1, entry.count)
+            counts[key] += entry.count
     return counts
 
 
@@ -209,7 +209,7 @@ _BASE_RULE = _SlotRule(zone="base", expected_type="Base")
 @dataclass(frozen=True)
 class _ZoneSlot:
     rule: _SlotRule
-    entries: Sequence[DeckEntryView]
+    entries: tuple[DeckEntryView, ...]
     counts: tuple[int, ...]
     keys: frozenset[Identity]
     resolved: Optional[ResolvedCardView]
@@ -263,6 +263,16 @@ def _slot_type_check(slot: _ZoneSlot) -> tuple[bool, str]:
 
 def _slot_legacy_missing(slot: _ZoneSlot) -> bool:
     return not slot.entries or not slot.keys
+
+
+def _slot_legacy_keys(slot: _ZoneSlot) -> set[Identity]:
+    """Rebuild slot keys with the legacy ordered set construction."""
+    keys: set[Identity] = set()
+    for entry in slot.entries:
+        key = entry.identity
+        if key is not None:
+            keys.add(key)
+    return keys
 
 
 def _slot_legacy_count_issue(slot: _ZoneSlot) -> Optional[CountIssue]:
@@ -579,16 +589,20 @@ class LegalityPolicy:
     def _legacy_suspended_details(
         self,
         combined_keys: Sequence[Identity],
-        leader_keys: frozenset[Identity],
-        base_keys: frozenset[Identity],
+        leader_slot: _ZoneSlot,
+        base_slot: _ZoneSlot,
     ) -> tuple[SuspendedDetail, ...]:
         # Legacy validate_deck covers combined identities plus every
         # leader/base slot key; canonical analysis only adds the first resolved
-        # leader/base pair.
+        # leader/base pair. Rebuild plain sets from the ordered slot entries so
+        # the legacy set-union iteration order stays identical.
         all_identities: dict[Identity, None] = {}
         for key in combined_keys:
             all_identities.setdefault(key, None)
-        for key in leader_keys | base_keys:
+        legacy_slot_keys = _slot_legacy_keys(
+            leader_slot
+        ) | _slot_legacy_keys(base_slot)
+        for key in legacy_slot_keys:
             all_identities.setdefault(key, None)
         return tuple(
             SuspendedDetail(
@@ -635,7 +649,7 @@ class LegalityPolicy:
             ),
             suspended=self._legacy_suspended_details(
                 facts.combined_keys,
-                leader_keys,
-                base_keys,
+                leader_slot,
+                base_slot,
             ),
         )

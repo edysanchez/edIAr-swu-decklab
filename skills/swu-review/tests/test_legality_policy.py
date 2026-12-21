@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for the shared Premier LegalityPolicy domain service."""
 
+import json
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ sys.path.insert(0, str(SKILL_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import deck_model as dm  # noqa: E402
-from card_resolver import Resolved  # noqa: E402
+from card_resolver import CardIndex, Resolved  # noqa: E402
 from domain.card_repository import CardData, Identity  # noqa: E402
 from domain.services.legality_policy import (  # noqa: E402
     _BASE_RULE,
@@ -379,41 +380,6 @@ class LegalityPolicyTest(unittest.TestCase):
             ),
         )
 
-    def test_non_positive_resolved_entry_counts_are_not_normalized(
-        self,
-    ) -> None:
-        cards: dict[Identity, CardData] = {
-            LEADER: _card(
-                "Synthetic Leader", "Leader", subtitle="Prime"
-            ),
-            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
-            UNIT_ONE: _card("Unit One"),
-        }
-        for count in (0, -1):
-            with self.subTest(count=count):
-                deck = dm.Deck(
-                    "case",
-                    [
-                        _entry("leader", LEADER, cards[LEADER]),
-                        _entry("base", BASE, cards[BASE]),
-                        _entry(
-                            "main",
-                            UNIT_ONE,
-                            cards[UNIT_ONE],
-                            count=count,
-                        ),
-                    ],
-                )
-                evaluation = _policy(cards).evaluate_detailed(deck)
-                self.assertEqual(
-                    _check(evaluation.verdict, "deck_size")["detail"],
-                    "Draw deck must be at least 50 cards "
-                    f"(found: {count})",
-                )
-                self.assertEqual(
-                    evaluation.details.deck_size_failure, count
-                )
-
     def test_multiple_suspended_slot_keys_follow_legacy_set_order(
         self,
     ) -> None:
@@ -522,11 +488,7 @@ class ZoneSlotHelpersTest(unittest.TestCase):
             (
                 "leader count zero",
                 _LEADER_RULE,
-                [
-                    _entry(
-                        "leader", LEADER, self.leader_card, count=0
-                    )
-                ],
+                [_unresolved_entry("leader", count=0)],
                 (False, "Exactly one leader required (found count 0)"),
             ),
             (
@@ -704,6 +666,51 @@ class ZoneSlotHelpersTest(unittest.TestCase):
         self.assertEqual(slot.counts, (1,))
         self.assertEqual(slot.keys, frozenset({LEADER}))
         self.assertEqual(slot.resolved, self.leader_entry.resolved)
+
+
+class DeckModelInvariantTest(unittest.TestCase):
+    def test_resolved_entry_rejects_non_positive_count(self) -> None:
+        card = _card("Unit One")
+        resolved = Resolved(UNIT_ONE, card, "key")
+        for count in (0, -1):
+            with self.subTest(count=count):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "resolved deck entries must have count >= 1",
+                ):
+                    dm.DeckEntry(
+                        "main",
+                        {"count": count},
+                        count,
+                        "Unit",
+                        resolved,
+                    )
+
+    def test_build_deck_marks_non_positive_count_unresolved(
+        self,
+    ) -> None:
+        cards: dict[Identity, CardData] = {
+            UNIT_ONE: _card("Unit One")
+        }
+        deck = dm.build_deck(
+            json.dumps(
+                [
+                    {
+                        "type": "Unit",
+                        "name": "Unit One",
+                        "subtitle": "",
+                        "count": 0,
+                    }
+                ]
+            ),
+            CardIndex(cards),
+        )
+        entry = deck.main[0]
+        self.assertIsNone(entry.resolved)
+        self.assertEqual(entry.count, 0)
+        self.assertEqual(
+            entry.unresolved_reason, "count must be at least 1"
+        )
 
 
 if __name__ == "__main__":

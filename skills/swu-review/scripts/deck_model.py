@@ -64,6 +64,13 @@ class DeckEntry:
     def identity(self) -> Optional[Identity]:
         return self.resolved.key if self.resolved else None
 
+    def __post_init__(self) -> None:
+        """Reject states the deck parser can never produce."""
+        if self.resolved is not None and self.count < 1:
+            raise ValueError(
+                "resolved deck entries must have count >= 1"
+            )
+
 
 @dataclass(frozen=True)
 class Deck:

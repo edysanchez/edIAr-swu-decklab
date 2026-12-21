@@ -28,6 +28,7 @@ WRONG_LEADER: Identity = ("Wrong Leader", "")
 WRONG_BASE: Identity = ("Wrong Base", "")
 UNIT_ONE: Identity = ("Unit One", "")
 UNIT_TWO: Identity = ("Unit Two", "")
+UNIT_TWO_SUB: Identity = ("Unit Two", "Sub")
 UNIT_THREE: Identity = ("Unit Three", "")
 
 
@@ -61,13 +62,14 @@ def _entry(
 
 
 def _validate(
-    deck: list[JsonDict],
+    deck: list[JsonDict] | str,
     cards: dict[Identity, CardData],
     suspended: frozenset[Identity] = frozenset(),
 ) -> tuple[bool, list[str]]:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "deck.json"
-        path.write_text(json.dumps(deck), encoding="utf-8")
+        content = deck if isinstance(deck, str) else json.dumps(deck)
+        path.write_text(content, encoding="utf-8")
         with (
             mock.patch.object(
                 swu_cards, "load_swu_cards", return_value=cards
@@ -192,6 +194,122 @@ class ValidateDeckDiagnosticsTest(unittest.TestCase):
                 "Card Unit Three is suspended",
             ],
         )
+
+    def test_duplicate_unresolved_entries_match_legacy_order(self) -> None:
+        cards: dict[Identity, CardData] = {UNIT_ONE: _card("Unit One")}
+        deck = "\n".join(
+            [
+                "leader",
+                "1|Fake Leader",
+                "1|Fake Leader",
+                "base",
+                "1|Fake Base",
+                "main",
+                "1|Fake Main",
+                "1|Fake Main",
+                "1|Unit One",
+                "sideboard",
+                "1|Fake Side",
+                "1|Fake Side",
+            ]
+        )
+        valid, errors = _validate(deck, cards)
+        self.assertFalse(valid)
+        self.assertEqual(
+            errors,
+            [
+                "No leader found or leader could not be resolved",
+                "No base found or base could not be resolved",
+                "Could not resolve card in deck: "
+                "{'name': 'Fake Main', 'subtitle': '', 'count': 1}",
+                "Could not resolve card in deck: "
+                "{'name': 'Fake Main', 'subtitle': '', 'count': 1}",
+                "Could not resolve card in sideboard: "
+                "{'name': 'Fake Side', 'subtitle': '', 'count': 1}",
+                "Could not resolve card in sideboard: "
+                "{'name': 'Fake Side', 'subtitle': '', 'count': 1}",
+                "Must have exactly 1 leader (found: 2 in 2 entries)",
+                "Draw deck must be at least 50 cards (found: 1)",
+            ],
+        )
+
+    def test_structure_and_sizes_match_legacy_order(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card("Synthetic Leader", card_type="Leader", subtitle="Prime"),
+            BASE: _card("Synthetic Base", card_type="Base", subtitle="Endor"),
+            UNIT_ONE: _card("Unit One"),
+            UNIT_TWO_SUB: _card("Unit Two", subtitle="Sub"),
+        }
+        deck = "\n".join(
+            [
+                "leader",
+                "1|Synthetic Leader|Prime",
+                "base",
+                "1|Synthetic Base|Endor",
+                "1|Synthetic Base|Endor",
+                "main",
+                "4|Synthetic Leader|Prime",
+                "3|Unit One",
+                "sideboard",
+                "1|Unit One",
+                "11|Unit Two|Sub",
+                "1|Synthetic Leader|Prime",
+                "1|Synthetic Leader|Prime",
+                "secondleader",
+            ]
+        )
+        valid, errors = _validate(deck, cards)
+        self.assertFalse(valid)
+        self.assertEqual(
+            errors,
+            [
+                "Leader or base cannot be in sideboard: "
+                "('Synthetic Leader', 'Prime')",
+                "Leader or base cannot be in sideboard: "
+                "('Synthetic Leader', 'Prime')",
+                "Must have exactly 1 base (found: 2 in 2 entries)",
+                "secondleader is not legal in Premier",
+                "Leader or base cannot be in draw deck: "
+                "('Synthetic Leader', 'Prime')",
+                "Draw deck must be at least 50 cards (found: 7)",
+                "Sideboard must be at most 10 cards (found: 14)",
+                "Too many copies of Unit One: 4 (max 3)",
+                "Too many copies of Unit Two - Sub: 11 (max 3)",
+            ],
+        )
+
+    def test_suspended_leader_and_base_use_legacy_names(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card("Synthetic Leader", card_type="Leader", subtitle="Prime"),
+            BASE: _card("Synthetic Base", card_type="Base", subtitle="Endor"),
+            UNIT_ONE: _card("Unit One"),
+        }
+        deck = "\n".join(
+            [
+                "leader",
+                "1|Synthetic Leader|Prime",
+                "base",
+                "1|Synthetic Base|Endor",
+                "main",
+                "1|Unit One",
+            ]
+        )
+        for suspended, expected_name in (
+            (LEADER, "Synthetic Leader"),
+            (BASE, "Synthetic Base"),
+        ):
+            with self.subTest(suspended=suspended):
+                valid, errors = _validate(
+                    deck, cards, suspended=frozenset({suspended})
+                )
+                self.assertFalse(valid)
+                self.assertEqual(
+                    errors,
+                    [
+                        "Draw deck must be at least 50 cards (found: 1)",
+                        f"Card {expected_name} is suspended",
+                    ],
+                )
 
 
 if __name__ == "__main__":

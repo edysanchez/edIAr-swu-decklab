@@ -16,23 +16,39 @@ import deck_model as dm  # noqa: E402
 from card_resolver import Resolved  # noqa: E402
 from domain.card_repository import CardData, Identity  # noqa: E402
 from domain.services.legality_policy import (  # noqa: E402
+    CopyLimitDetail,
     LegalityCheck,
+    LegalityDetails,
     LegalityPolicy,
     LegalityVerdict,
+    NonPremierDetail,
+    SideboardZoneDetail,
+    SuspendedDetail,
 )
 from infrastructure.in_memory_card_repository import InMemoryCardRepository  # noqa: E402
 from json_types import JsonDict  # noqa: E402
 
 LEADER = ("Synthetic Leader", "Prime")
 BASE = ("Synthetic Base", "Endor")
+UNIT_SUB = ("Unit Card", "Engine")
+NON_PREMIER = ("Non Premier", "Extra")
+EXTRA_COPY = ("Extra Copy", "")
+EXTRA_SUSP = ("Extra Susp", "")
+MISSING_UNIT = ("Ghost Unit", "")
 
 
 def _card(
     name: str,
     card_type: str = "Unit",
     set_code: str = "HMW",
+    subtitle: str = "",
 ) -> CardData:
-    return {"name": name, "subtitle": "", "type": card_type, "set": set_code}
+    return {
+        "name": name,
+        "subtitle": subtitle,
+        "type": card_type,
+        "set": set_code,
+    }
 
 
 def _entry(
@@ -70,8 +86,13 @@ def _legal_deck() -> tuple[dm.Deck, dict[Identity, CardData]]:
     return dm.Deck("case", entries), cards
 
 
-def _policy(cards: dict[Identity, CardData]) -> LegalityPolicy:
-    return LegalityPolicy(InMemoryCardRepository(cards))
+def _policy(
+    cards: dict[Identity, CardData],
+    suspended: tuple[Identity, ...] = (),
+) -> LegalityPolicy:
+    return LegalityPolicy(
+        InMemoryCardRepository(cards), suspended=suspended
+    )
 
 
 def _check(verdict: LegalityVerdict, check_id: str) -> LegalityCheck:
@@ -115,9 +136,22 @@ class LegalityPolicyTest(unittest.TestCase):
         verdict = _policy(cards).evaluate(short_deck)
         self.assertFalse(verdict["ok"])
         self.assertFalse(_check(verdict, "copy_limit")["ok"])
-        self.assertIn("has 4 copies", _check(verdict, "copy_limit")["detail"])
+        self.assertEqual(
+            _check(verdict, "copy_limit")["detail"],
+            "Synthetic Unit 00 has 4 copies (max 3)",
+        )
         self.assertFalse(_check(verdict, "deck_size")["ok"])
-        self.assertIn("found: 49", _check(verdict, "deck_size")["detail"])
+        self.assertEqual(
+            _check(verdict, "deck_size")["detail"],
+            "Draw deck must be at least 50 cards (found: 49)",
+        )
+        self.assertEqual(
+            verdict["errors"],
+            [
+                "Draw deck must be at least 50 cards (found: 49)",
+                "Synthetic Unit 00 has 4 copies (max 3)",
+            ],
+        )
 
     def test_non_premier_and_suspended_cards_fail(self) -> None:
         deck, cards = _legal_deck()
@@ -139,9 +173,22 @@ class LegalityPolicyTest(unittest.TestCase):
             suspended=[unit_key],
         ).evaluate(updated_deck)
         self.assertFalse(_check(verdict, "premier_sets")["ok"])
-        self.assertIn("Non-Premier cards", _check(verdict, "premier_sets")["detail"])
+        self.assertEqual(
+            _check(verdict, "premier_sets")["detail"],
+            "Non-Premier cards: Synthetic Unit 00",
+        )
         self.assertFalse(_check(verdict, "suspended")["ok"])
-        self.assertIn("Suspended cards", _check(verdict, "suspended")["detail"])
+        self.assertEqual(
+            _check(verdict, "suspended")["detail"],
+            "Suspended cards: Synthetic Unit 00",
+        )
+        self.assertEqual(
+            verdict["errors"],
+            [
+                "Non-Premier cards: Synthetic Unit 00",
+                "Suspended cards: Synthetic Unit 00",
+            ],
+        )
 
     def test_wrong_leader_type_fails(self) -> None:
         deck, cards = _legal_deck()
@@ -156,7 +203,159 @@ class LegalityPolicyTest(unittest.TestCase):
         )
         verdict = _policy(cards).evaluate(dm.Deck("case", entries))
         self.assertFalse(_check(verdict, "leader_type")["ok"])
-        self.assertIn("Leader slot", _check(verdict, "leader_type")["detail"])
+        self.assertEqual(
+            _check(verdict, "leader_type")["detail"],
+            "Leader slot does not contain a Leader",
+        )
+        self.assertEqual(
+            verdict["errors"], ["Leader slot does not contain a Leader"]
+        )
+
+    def test_evaluate_detailed_preserves_legacy_names_and_zones(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", "Leader", subtitle="Prime"
+            ),
+            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
+            UNIT_SUB: _card("Unit Card", subtitle="Engine"),
+            NON_PREMIER: _card(
+                "Non Premier", set_code="SOR", subtitle="Extra"
+            ),
+        }
+        deck = dm.Deck(
+            "case",
+            [
+                _entry("leader", LEADER, cards[LEADER]),
+                _entry("base", BASE, cards[BASE]),
+                _entry("main", UNIT_SUB, cards[UNIT_SUB], 4),
+                _entry("main", NON_PREMIER, cards[NON_PREMIER], 2),
+                _entry("sideboard", NON_PREMIER, cards[NON_PREMIER], 1),
+            ],
+        )
+        evaluation = _policy(
+            cards, suspended=(LEADER, UNIT_SUB)
+        ).evaluate_detailed(deck)
+        self.assertFalse(evaluation.verdict["ok"])
+        self.assertEqual(
+            evaluation.details,
+            LegalityDetails(
+                leader_missing=False,
+                base_missing=False,
+                leader_type_errors=(),
+                base_type_errors=(),
+                main_unresolved=(),
+                sideboard_issues=(),
+                leader_count_issue=None,
+                base_count_issue=None,
+                secondleader=False,
+                main_zone=(),
+                deck_size_failure=6,
+                sideboard_size_failure=None,
+                copy_limit_issues=(
+                    CopyLimitDetail("Unit Card - Engine", 4),
+                ),
+                non_premier=(
+                    NonPremierDetail(
+                        NON_PREMIER, "main", "Non Premier", "SOR"
+                    ),
+                    NonPremierDetail(
+                        NON_PREMIER, "sideboard", "Non Premier", "SOR"
+                    ),
+                ),
+                suspended=(
+                    SuspendedDetail(UNIT_SUB, "Unit Card"),
+                    SuspendedDetail(LEADER, "Synthetic Leader"),
+                ),
+            ),
+        )
+
+    def test_canonical_and_legacy_rules_keep_documented_differences(
+        self,
+    ) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", "Leader", subtitle="Prime"
+            ),
+            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
+            EXTRA_COPY: _card("Extra Copy"),
+            EXTRA_SUSP: _card("Extra Susp"),
+        }
+        deck = dm.Deck(
+            "case",
+            [
+                _entry("leader", LEADER, cards[LEADER]),
+                _entry("leader", EXTRA_COPY, cards[EXTRA_COPY]),
+                _entry("base", BASE, cards[BASE]),
+                _entry("base", EXTRA_SUSP, cards[EXTRA_SUSP]),
+                _entry("main", EXTRA_COPY, cards[EXTRA_COPY], 4),
+                _entry("sideboard", EXTRA_COPY, cards[EXTRA_COPY], 1),
+            ],
+        )
+        evaluation = _policy(
+            cards, suspended=(EXTRA_SUSP,)
+        ).evaluate_detailed(deck)
+        verdict = evaluation.verdict
+        details = evaluation.details
+        self.assertTrue(_check(verdict, "sideboard_zone")["ok"])
+        self.assertEqual(
+            _check(verdict, "sideboard_zone")["detail"],
+            "Sideboard contains no leader or base",
+        )
+        self.assertEqual(
+            details.sideboard_issues,
+            (SideboardZoneDetail(key=EXTRA_COPY),),
+        )
+        self.assertEqual(
+            _check(verdict, "copy_limit")["detail"],
+            "Extra Copy has 5 copies (max 3)",
+        )
+        self.assertEqual(details.copy_limit_issues, ())
+        self.assertEqual(
+            _check(verdict, "suspended")["detail"], "No suspended cards"
+        )
+        self.assertEqual(
+            details.suspended,
+            (SuspendedDetail(EXTRA_SUSP, "Extra Susp"),),
+        )
+
+    def test_legacy_details_fall_back_to_key_string_for_missing_cards(
+        self,
+    ) -> None:
+        cards: dict[Identity, CardData] = {
+            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
+        }
+        deck = dm.Deck(
+            "case",
+            [
+                _entry(
+                    "leader",
+                    LEADER,
+                    _card("Synthetic Leader", "Leader", subtitle="Prime"),
+                ),
+                _entry("base", BASE, cards[BASE]),
+                _entry(
+                    "main",
+                    MISSING_UNIT,
+                    _card("Ghost Unit"),
+                    4,
+                ),
+            ],
+        )
+        details = _policy(
+            cards, suspended=(LEADER, MISSING_UNIT)
+        ).evaluate_detailed(deck).details
+        self.assertEqual(
+            details.copy_limit_issues,
+            (CopyLimitDetail("('Ghost Unit', '')", 4),),
+        )
+        self.assertEqual(details.non_premier, ())
+        self.assertEqual(
+            details.suspended,
+            (
+                SuspendedDetail(MISSING_UNIT, "('Ghost Unit', '')"),
+                SuspendedDetail(LEADER, "('Synthetic Leader', 'Prime')"),
+            ),
+        )
 
 
 if __name__ == "__main__":

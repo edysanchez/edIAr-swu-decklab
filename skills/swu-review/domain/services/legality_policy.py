@@ -195,6 +195,10 @@ def _zone_counts(entries: Sequence[DeckEntryView]) -> Counter[Identity]:
     return counts
 
 
+def _card_is_leader_or_base(card: CardData) -> bool:
+    return card.get("type") in ("Leader", "Base")
+
+
 def _count_issue(counts: List[int]) -> Optional[CountIssue]:
     if len(counts) != 1 or counts[0] != 1:
         return CountIssue(total=sum(counts), entries=len(counts))
@@ -223,6 +227,15 @@ def _legacy_set(card: CardData) -> str:
 
 @dataclass(frozen=True)
 class _PolicyFacts:
+    """Raw facts shared by canonical checks and legacy CLI details.
+
+    The canonical ``analysis`` verdict and the legacy ``validate_deck``
+    diagnostics deliberately differ for some invalid edge cases (slot keys in
+    the sideboard, copy-limit exclusions and suspension coverage). Both paths
+    derive from these same counts and key lists, and each compatibility rule is
+    applied explicitly in its own helper.
+    """
+
     deck: DeckView
     leader_entries: Sequence[DeckEntryView]
     base_entries: Sequence[DeckEntryView]
@@ -232,9 +245,10 @@ class _PolicyFacts:
     base_counts: List[int]
     main_counts: Counter[Identity]
     side_counts: Counter[Identity]
+    combined_keys: tuple[Identity, ...]
     bad_main: List[Identity]
     bad_sets: List[Identity]
-    over: List[tuple[Identity, int]]
+    over_counts: List[tuple[Identity, int]]
     deck_size: int
     sideboard_size: int
 
@@ -362,10 +376,11 @@ class LegalityPolicy:
 
         main_counts = _zone_counts(deck.main)
         side_counts = _zone_counts(deck.sideboard)
+        combined = Counter(main_counts)
+        combined.update(side_counts)
+        combined_keys = tuple(combined)
         bad_main = [
-            key
-            for key in main_counts
-            if self._card(key).get("type") in ("Leader", "Base")
+            key for key in main_counts if _card_is_leader_or_base(self._card(key))
         ]
         check(
             "main_zone",
@@ -374,10 +389,9 @@ class LegalityPolicy:
             if not bad_main
             else f"Leader or base in draw deck: {', '.join(_identity(k) for k in bad_main)}",
         )
+        # Canonical analysis check: catalogue card type for unique identities.
         bad_side = [
-            key
-            for key in side_counts
-            if self._card(key).get("type") in ("Leader", "Base")
+            key for key in side_counts if _card_is_leader_or_base(self._card(key))
         ]
         check(
             "sideboard_zone",
@@ -402,12 +416,16 @@ class LegalityPolicy:
 
         leader_key = leader.key if leader else None
         base_key = base.key if base else None
-        combined = Counter(main_counts)
-        combined.update(side_counts)
+        over_counts = [
+            (key, count) for key, count in combined.items() if count > 3
+        ]
+        canonical_excluded = {
+            key for key in (leader_key, base_key) if key is not None
+        }
         over = [
             (key, count)
-            for key, count in combined.items()
-            if key not in (leader_key, base_key) and count > 3
+            for key, count in over_counts
+            if key not in canonical_excluded
         ]
         check(
             "copy_limit",
@@ -432,6 +450,8 @@ class LegalityPolicy:
             else f"Non-Premier cards: {', '.join(_identity(k) for k in bad_sets)}",
         )
 
+        # Canonical analysis check: combined identities plus the first resolved
+        # leader/base only; legacy details cover every leader/base slot key.
         suspended_keys = set(combined)
         if leader:
             suspended_keys.add(leader.key)
@@ -456,9 +476,10 @@ class LegalityPolicy:
             base_counts=base_counts,
             main_counts=main_counts,
             side_counts=side_counts,
+            combined_keys=combined_keys,
             bad_main=bad_main,
             bad_sets=bad_sets,
-            over=over,
+            over_counts=over_counts,
             deck_size=n,
             sideboard_size=side_n,
         )
@@ -495,24 +516,29 @@ class LegalityPolicy:
                 continue
             resolved = entry.resolved
             card_data = resolved.card if resolved is not None else {}
+            # Legacy validate_deck rule: per entry, also treat identities that
+            # occupy a leader/base slot as illegal in the sideboard even when
+            # their catalogue card is not a Leader/Base.
             if (
                 key in leader_keys
                 or key in base_keys
-                or card_data.get("type") in ("Leader", "Base")
+                or _card_is_leader_or_base(card_data)
             ):
                 sideboard_issues.append(SideboardZoneDetail(key=key))
         return main_unresolved, tuple(sideboard_issues)
 
     def _legacy_copy_details(
         self,
-        over: List[tuple[Identity, int]],
+        over_counts: List[tuple[Identity, int]],
         leader_keys: set[Identity],
         base_keys: set[Identity],
     ) -> tuple[CopyLimitDetail, ...]:
+        # Legacy validate_deck excludes every leader/base slot key, whereas
+        # the canonical analysis check excludes only the first resolved pair.
         excluded = leader_keys | base_keys
         return tuple(
             CopyLimitDetail(name=self._legacy_copy_name(key), count=count)
-            for key, count in over
+            for key, count in over_counts
             if key not in excluded
         )
 
@@ -543,15 +569,15 @@ class LegalityPolicy:
 
     def _legacy_suspended_details(
         self,
-        main_counts: Counter[Identity],
-        side_counts: Counter[Identity],
+        combined_keys: Sequence[Identity],
         leader_keys: set[Identity],
         base_keys: set[Identity],
     ) -> tuple[SuspendedDetail, ...]:
+        # Legacy validate_deck covers combined identities plus every
+        # leader/base slot key; canonical analysis only adds the first resolved
+        # leader/base pair.
         all_identities: dict[Identity, None] = {}
-        for key in main_counts:
-            all_identities.setdefault(key, None)
-        for key in side_counts:
+        for key in combined_keys:
             all_identities.setdefault(key, None)
         for key in leader_keys | base_keys:
             all_identities.setdefault(key, None)
@@ -596,14 +622,13 @@ class LegalityPolicy:
                 else None
             ),
             copy_limit_issues=self._legacy_copy_details(
-                facts.over, facts.leader_keys, facts.base_keys
+                facts.over_counts, facts.leader_keys, facts.base_keys
             ),
             non_premier=self._legacy_non_premier_details(
                 facts.main_counts, facts.side_counts, facts.bad_sets
             ),
             suspended=self._legacy_suspended_details(
-                facts.main_counts,
-                facts.side_counts,
+                facts.combined_keys,
                 facts.leader_keys,
                 facts.base_keys,
             ),

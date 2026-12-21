@@ -3,6 +3,7 @@
 
 import sys
 import unittest
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,7 +17,10 @@ import deck_model as dm  # noqa: E402
 from card_resolver import Resolved  # noqa: E402
 from domain.card_repository import CardData, Identity  # noqa: E402
 from domain.services.legality_policy import (  # noqa: E402
+    _BASE_RULE,
+    _LEADER_RULE,
     CopyLimitDetail,
+    CountIssue,
     LegalityCheck,
     LegalityDetails,
     LegalityPolicy,
@@ -24,12 +28,21 @@ from domain.services.legality_policy import (  # noqa: E402
     NonPremierDetail,
     SideboardZoneDetail,
     SuspendedDetail,
+    WrongSlotType,
+    _slot_check,
+    _slot_legacy_count_issue,
+    _slot_legacy_missing,
+    _slot_type_check,
+    _slot_type_issues,
+    _SlotRule,
+    _ZoneSlot,
 )
 from infrastructure.in_memory_card_repository import InMemoryCardRepository  # noqa: E402
 from json_types import JsonDict  # noqa: E402
 
 LEADER = ("Synthetic Leader", "Prime")
 BASE = ("Synthetic Base", "Endor")
+UNIT_ONE = ("Unit One", "")
 UNIT_SUB = ("Unit Card", "Engine")
 NON_PREMIER = ("Non Premier", "Extra")
 EXTRA_COPY = ("Extra Copy", "")
@@ -97,6 +110,13 @@ def _policy(
 
 def _check(verdict: LegalityVerdict, check_id: str) -> LegalityCheck:
     return next(check for check in verdict["checks"] if check["id"] == check_id)
+
+
+def _unresolved_entry(zone: str, count: int = 1) -> dm.DeckEntry:
+    ref: JsonDict = {"name": "Missing", "subtitle": "", "count": count}
+    return dm.DeckEntry(
+        zone, ref, count, "Unit", None, "missing"
+    )
 
 
 class LegalityPolicyTest(unittest.TestCase):
@@ -355,6 +375,214 @@ class LegalityPolicyTest(unittest.TestCase):
                 SuspendedDetail(MISSING_UNIT, "('Ghost Unit', '')"),
                 SuspendedDetail(LEADER, "('Synthetic Leader', 'Prime')"),
             ),
+        )
+
+
+class ZoneSlotHelpersTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.leader_card = _card(
+            "Synthetic Leader", "Leader", subtitle="Prime"
+        )
+        self.base_card = _card("Synthetic Base", "Base", subtitle="Endor")
+        self.unit_card = _card("Unit One")
+        self.leader_entry = _entry(
+            "leader", LEADER, self.leader_card
+        )
+        self.base_entry = _entry("base", BASE, self.base_card)
+        self.wrong_leader_entry = _entry(
+            "leader", UNIT_ONE, self.unit_card
+        )
+        self.unresolved_leader = _unresolved_entry("leader")
+
+    def test_slot_check_table(self) -> None:
+        cases: tuple[
+            tuple[
+                str,
+                _SlotRule,
+                Sequence[dm.DeckEntry],
+                tuple[bool, str],
+            ],
+            ...,
+        ] = (
+            (
+                "empty leader",
+                _LEADER_RULE,
+                [],
+                (False, "No leader found or leader could not be resolved"),
+            ),
+            (
+                "multiple leader entries",
+                _LEADER_RULE,
+                [self.leader_entry, self.leader_entry],
+                (
+                    False,
+                    "Exactly one leader required (found 2 entries)",
+                ),
+            ),
+            (
+                "leader count two",
+                _LEADER_RULE,
+                [
+                    _entry(
+                        "leader", LEADER, self.leader_card, count=2
+                    )
+                ],
+                (False, "Exactly one leader required (found count 2)"),
+            ),
+            (
+                "leader count zero",
+                _LEADER_RULE,
+                [
+                    _entry(
+                        "leader", LEADER, self.leader_card, count=0
+                    )
+                ],
+                (False, "Exactly one leader required (found count 0)"),
+            ),
+            (
+                "unresolved leader",
+                _LEADER_RULE,
+                [self.unresolved_leader],
+                (False, "Leader could not be resolved"),
+            ),
+            (
+                "valid leader",
+                _LEADER_RULE,
+                [self.leader_entry],
+                (True, "Exactly one leader"),
+            ),
+            (
+                "empty base",
+                _BASE_RULE,
+                [],
+                (False, "No base found or base could not be resolved"),
+            ),
+            (
+                "unresolved base",
+                _BASE_RULE,
+                [_unresolved_entry("base")],
+                (False, "Base could not be resolved"),
+            ),
+            (
+                "valid base",
+                _BASE_RULE,
+                [self.base_entry],
+                (True, "Exactly one base"),
+            ),
+        )
+        for name, rule, entries, expected in cases:
+            with self.subTest(name):
+                slot = _ZoneSlot.from_entries(rule, entries)
+                self.assertEqual(_slot_check(slot), expected)
+
+    def test_slot_type_check_table(self) -> None:
+        cases: tuple[
+            tuple[
+                str,
+                _SlotRule,
+                Sequence[dm.DeckEntry],
+                tuple[bool, str],
+            ],
+            ...,
+        ] = (
+            (
+                "leader ok",
+                _LEADER_RULE,
+                [self.leader_entry],
+                (True, "Leader slot contains a Leader"),
+            ),
+            (
+                "leader wrong type",
+                _LEADER_RULE,
+                [self.wrong_leader_entry],
+                (False, "Leader slot does not contain a Leader"),
+            ),
+            (
+                "leader unresolved",
+                _LEADER_RULE,
+                [self.unresolved_leader],
+                (True, "Not checked: no leader"),
+            ),
+            (
+                "base ok",
+                _BASE_RULE,
+                [self.base_entry],
+                (True, "Base slot contains a Base"),
+            ),
+            (
+                "base wrong type",
+                _BASE_RULE,
+                [
+                    _entry(
+                        "base", UNIT_ONE, self.unit_card
+                    )
+                ],
+                (False, "Base slot does not contain a Base"),
+            ),
+            (
+                "base unresolved",
+                _BASE_RULE,
+                [_unresolved_entry("base")],
+                (True, "Not checked: no base"),
+            ),
+        )
+        for name, rule, entries, expected in cases:
+            with self.subTest(name):
+                slot = _ZoneSlot.from_entries(rule, entries)
+                self.assertEqual(_slot_type_check(slot), expected)
+
+    def test_slot_legacy_missing_and_count_issue(self) -> None:
+        empty = _ZoneSlot.from_entries(_LEADER_RULE, [])
+        unresolved = _ZoneSlot.from_entries(
+            _LEADER_RULE, [self.unresolved_leader]
+        )
+        valid = _ZoneSlot.from_entries(
+            _LEADER_RULE, [self.leader_entry]
+        )
+        self.assertTrue(_slot_legacy_missing(empty))
+        self.assertTrue(_slot_legacy_missing(unresolved))
+        self.assertFalse(_slot_legacy_missing(valid))
+        self.assertEqual(
+            _slot_legacy_count_issue(empty),
+            CountIssue(total=0, entries=0),
+        )
+        self.assertIsNone(_slot_legacy_count_issue(valid))
+        self.assertEqual(
+            _slot_legacy_count_issue(
+                _ZoneSlot.from_entries(
+                    _LEADER_RULE,
+                    [
+                        _entry(
+                            "leader", LEADER, self.leader_card, count=2
+                        )
+                    ],
+                )
+            ),
+            CountIssue(total=2, entries=1),
+        )
+        self.assertEqual(
+            _slot_legacy_count_issue(
+                _ZoneSlot.from_entries(
+                    _LEADER_RULE,
+                    [
+                        self.leader_entry,
+                        _entry(
+                            "leader", LEADER, self.leader_card, count=2
+                        ),
+                    ],
+                )
+            ),
+            CountIssue(total=3, entries=2),
+        )
+
+    def test_slot_type_issues(self) -> None:
+        slot = _ZoneSlot.from_entries(
+            _LEADER_RULE,
+            [self.wrong_leader_entry, self.unresolved_leader],
+        )
+        self.assertEqual(
+            _slot_type_issues(slot),
+            (WrongSlotType(found_type="Unit"),),
         )
 
 

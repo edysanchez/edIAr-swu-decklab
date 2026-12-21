@@ -8,7 +8,7 @@ so it does not import infrastructure adapters or script-level modules.
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import List, Optional, Protocol, TypeAlias, TypedDict
+from typing import List, Literal, Optional, Protocol, TypeAlias, TypedDict
 
 from domain.card_repository import CardData, CardRepository, Identity
 
@@ -153,23 +153,6 @@ def _identity(key: Identity) -> str:
     return f"{name}|{subtitle}" if subtitle else name
 
 
-def _zone_check(
-    zone: str,
-    resolved: Optional[ResolvedCardView],
-    counts: List[int],
-) -> tuple[bool, str]:
-    """Return (ok, detail) for "exactly one leader/base, count 1"."""
-    if not counts:
-        return False, f"No {zone} found or {zone} could not be resolved"
-    if len(counts) > 1:
-        return False, f"Exactly one {zone} required (found {len(counts)} entries)"
-    if counts[0] != 1:
-        return False, f"Exactly one {zone} required (found count {counts[0]})"
-    if resolved is None:
-        return False, f"{zone.capitalize()} could not be resolved"
-    return True, f"Exactly one {zone}"
-
-
 def _resolved_card(entries: Sequence[DeckEntryView]) -> Optional[ResolvedCardView]:
     for entry in entries:
         if entry.resolved is not None:
@@ -177,13 +160,13 @@ def _resolved_card(entries: Sequence[DeckEntryView]) -> Optional[ResolvedCardVie
     return None
 
 
-def _resolved_keys(entries: Sequence[DeckEntryView]) -> set[Identity]:
+def _resolved_keys(entries: Sequence[DeckEntryView]) -> frozenset[Identity]:
     keys: set[Identity] = set()
     for entry in entries:
         key = entry.identity
         if key is not None:
             keys.add(key)
-    return keys
+    return frozenset(keys)
 
 
 def _zone_counts(entries: Sequence[DeckEntryView]) -> Counter[Identity]:
@@ -199,22 +182,10 @@ def _card_is_leader_or_base(card: CardData) -> bool:
     return card.get("type") in ("Leader", "Base")
 
 
-def _count_issue(counts: List[int]) -> Optional[CountIssue]:
+def _count_issue(counts: Sequence[int]) -> Optional[CountIssue]:
     if len(counts) != 1 or counts[0] != 1:
         return CountIssue(total=sum(counts), entries=len(counts))
     return None
-
-
-def _type_issues(
-    entries: Sequence[DeckEntryView],
-    expected: str,
-) -> tuple[WrongSlotType, ...]:
-    issues: List[WrongSlotType] = []
-    for entry in entries:
-        resolved = entry.resolved
-        if resolved is not None and resolved.card.get("type") != expected:
-            issues.append(WrongSlotType(found_type=resolved.card.get("type")))
-    return tuple(issues)
 
 
 def _legacy_name(card: CardData) -> str:
@@ -223,6 +194,91 @@ def _legacy_name(card: CardData) -> str:
 
 def _legacy_set(card: CardData) -> str:
     return str(card.get("set", ""))
+
+
+@dataclass(frozen=True)
+class _SlotRule:
+    zone: Literal["leader", "base"]
+    expected_type: Literal["Leader", "Base"]
+
+
+_LEADER_RULE = _SlotRule(zone="leader", expected_type="Leader")
+_BASE_RULE = _SlotRule(zone="base", expected_type="Base")
+
+
+@dataclass(frozen=True)
+class _ZoneSlot:
+    rule: _SlotRule
+    entries: Sequence[DeckEntryView]
+    counts: tuple[int, ...]
+    keys: frozenset[Identity]
+    resolved: Optional[ResolvedCardView]
+
+    @classmethod
+    def from_entries(
+        cls,
+        rule: _SlotRule,
+        entries: Sequence[DeckEntryView],
+    ) -> "_ZoneSlot":
+        return cls(
+            rule=rule,
+            entries=tuple(entries),
+            counts=tuple(entry.count for entry in entries),
+            keys=_resolved_keys(entries),
+            resolved=_resolved_card(entries),
+        )
+
+
+def _slot_check(slot: _ZoneSlot) -> tuple[bool, str]:
+    """Return (ok, detail) for one leader/base slot with count 1."""
+    rule = slot.rule
+    if not slot.counts:
+        return False, f"No {rule.zone} found or {rule.zone} could not be resolved"
+    if len(slot.counts) > 1:
+        return (
+            False,
+            f"Exactly one {rule.zone} required "
+            f"(found {len(slot.counts)} entries)",
+        )
+    if slot.counts[0] != 1:
+        return (
+            False,
+            f"Exactly one {rule.zone} required "
+            f"(found count {slot.counts[0]})",
+        )
+    if slot.resolved is None:
+        return False, f"{rule.expected_type} could not be resolved"
+    return True, f"Exactly one {rule.zone}"
+
+
+def _slot_type_check(slot: _ZoneSlot) -> tuple[bool, str]:
+    expected = slot.rule.expected_type
+    resolved = slot.resolved
+    if resolved is None:
+        return True, f"Not checked: no {slot.rule.zone}"
+    if resolved.card.get("type") == expected:
+        return True, f"{expected} slot contains a {expected}"
+    return False, f"{expected} slot does not contain a {expected}"
+
+
+def _slot_legacy_missing(slot: _ZoneSlot) -> bool:
+    return not slot.entries or not slot.keys
+
+
+def _slot_legacy_count_issue(slot: _ZoneSlot) -> Optional[CountIssue]:
+    return _count_issue(slot.counts)
+
+
+def _slot_type_issues(slot: _ZoneSlot) -> tuple[WrongSlotType, ...]:
+    issues: List[WrongSlotType] = []
+    for entry in slot.entries:
+        resolved = entry.resolved
+        if (
+            resolved is not None
+            and resolved.card.get("type") != slot.rule.expected_type
+        ):
+            issues.append(WrongSlotType(found_type=resolved.card.get("type")))
+    return tuple(issues)
 
 
 @dataclass(frozen=True)
@@ -237,12 +293,8 @@ class _PolicyFacts:
     """
 
     deck: DeckView
-    leader_entries: Sequence[DeckEntryView]
-    base_entries: Sequence[DeckEntryView]
-    leader_keys: set[Identity]
-    base_keys: set[Identity]
-    leader_counts: List[int]
-    base_counts: List[int]
+    leader_slot: _ZoneSlot
+    base_slot: _ZoneSlot
     main_counts: Counter[Identity]
     side_counts: Counter[Identity]
     combined_keys: tuple[Identity, ...]
@@ -288,28 +340,13 @@ class LegalityPolicy:
     def _check_leader_base(
         self,
         deck: DeckView,
-        leader_entries: Sequence[DeckEntryView],
-        base_entries: Sequence[DeckEntryView],
         check: Callable[[str, bool, str], None],
-    ) -> tuple[
-        Optional[ResolvedCardView],
-        Optional[ResolvedCardView],
-        set[Identity],
-        set[Identity],
-        List[int],
-        List[int],
-    ]:
-        leader_counts = [entry.count for entry in leader_entries]
-        base_counts = [entry.count for entry in base_entries]
-        leader = _resolved_card(leader_entries)
-        base = _resolved_card(base_entries)
-        leader_keys = _resolved_keys(leader_entries)
-        base_keys = _resolved_keys(base_entries)
+    ) -> tuple[_ZoneSlot, _ZoneSlot]:
+        leader_slot = _ZoneSlot.from_entries(_LEADER_RULE, deck.leaders)
+        base_slot = _ZoneSlot.from_entries(_BASE_RULE, deck.bases)
 
-        leader_ok, leader_detail = _zone_check("leader", leader, leader_counts)
-        base_ok, base_detail = _zone_check("base", base, base_counts)
-        check("leader", leader_ok, leader_detail)
-        check("base", base_ok, base_detail)
+        check(leader_slot.rule.zone, *_slot_check(leader_slot))
+        check(base_slot.rule.zone, *_slot_check(base_slot))
         check(
             "secondleader",
             not deck.secondleader,
@@ -317,30 +354,15 @@ class LegalityPolicy:
             if not deck.secondleader
             else "secondleader is not legal in Premier",
         )
-        if leader is None:
-            leader_type_ok, leader_type_detail = True, "Not checked: no leader"
-        elif leader.card.get("type") == "Leader":
-            leader_type_ok, leader_type_detail = (
-                True,
-                "Leader slot contains a Leader",
-            )
-        else:
-            leader_type_ok, leader_type_detail = (
-                False,
-                "Leader slot does not contain a Leader",
-            )
-        check("leader_type", leader_type_ok, leader_type_detail)
-        if base is None:
-            base_type_ok, base_type_detail = True, "Not checked: no base"
-        elif base.card.get("type") == "Base":
-            base_type_ok, base_type_detail = True, "Base slot contains a Base"
-        else:
-            base_type_ok, base_type_detail = (
-                False,
-                "Base slot does not contain a Base",
-            )
-        check("base_type", base_type_ok, base_type_detail)
-        return leader, base, leader_keys, base_keys, leader_counts, base_counts
+        check(
+            f"{leader_slot.rule.zone}_type",
+            *_slot_type_check(leader_slot),
+        )
+        check(
+            f"{base_slot.rule.zone}_type",
+            *_slot_type_check(base_slot),
+        )
+        return leader_slot, base_slot
 
     def evaluate_detailed(self, deck: DeckView) -> LegalityEvaluation:
         errors: List[str] = []
@@ -361,18 +383,9 @@ class LegalityPolicy:
             else "All card references resolved",
         )
 
-        leader_entries = deck.leaders
-        base_entries = deck.bases
-        (
-            leader,
-            base,
-            leader_keys,
-            base_keys,
-            leader_counts,
-            base_counts,
-        ) = self._check_leader_base(
-            deck, leader_entries, base_entries, check
-        )
+        leader_slot, base_slot = self._check_leader_base(deck, check)
+        leader = leader_slot.resolved
+        base = base_slot.resolved
 
         main_counts = _zone_counts(deck.main)
         side_counts = _zone_counts(deck.sideboard)
@@ -468,12 +481,8 @@ class LegalityPolicy:
 
         facts = _PolicyFacts(
             deck=deck,
-            leader_entries=leader_entries,
-            base_entries=base_entries,
-            leader_keys=leader_keys,
-            base_keys=base_keys,
-            leader_counts=leader_counts,
-            base_counts=base_counts,
+            leader_slot=leader_slot,
+            base_slot=base_slot,
             main_counts=main_counts,
             side_counts=side_counts,
             combined_keys=combined_keys,
@@ -495,8 +504,8 @@ class LegalityPolicy:
     def _entry_details(
         self,
         deck: DeckView,
-        leader_keys: set[Identity],
-        base_keys: set[Identity],
+        leader_keys: frozenset[Identity],
+        base_keys: frozenset[Identity],
     ) -> tuple[
         tuple[UnresolvedDetail, ...],
         tuple[SideboardIssue, ...],
@@ -530,8 +539,8 @@ class LegalityPolicy:
     def _legacy_copy_details(
         self,
         over_counts: List[tuple[Identity, int]],
-        leader_keys: set[Identity],
-        base_keys: set[Identity],
+        leader_keys: frozenset[Identity],
+        base_keys: frozenset[Identity],
     ) -> tuple[CopyLimitDetail, ...]:
         # Legacy validate_deck excludes every leader/base slot key, whereas
         # the canonical analysis check excludes only the first resolved pair.
@@ -570,8 +579,8 @@ class LegalityPolicy:
     def _legacy_suspended_details(
         self,
         combined_keys: Sequence[Identity],
-        leader_keys: set[Identity],
-        base_keys: set[Identity],
+        leader_keys: frozenset[Identity],
+        base_keys: frozenset[Identity],
     ) -> tuple[SuspendedDetail, ...]:
         # Legacy validate_deck covers combined identities plus every
         # leader/base slot key; canonical analysis only adds the first resolved
@@ -591,26 +600,23 @@ class LegalityPolicy:
         )
 
     def _build_details(self, facts: _PolicyFacts) -> LegalityDetails:
+        leader_slot = facts.leader_slot
+        base_slot = facts.base_slot
+        leader_keys = leader_slot.keys
+        base_keys = base_slot.keys
+
         main_unresolved, sideboard_issues = self._entry_details(
-            facts.deck, facts.leader_keys, facts.base_keys
+            facts.deck, leader_keys, base_keys
         )
         return LegalityDetails(
-            leader_missing=(
-                len(facts.leader_entries) == 0
-                or len(facts.leader_keys) == 0
-            ),
-            base_missing=(
-                len(facts.base_entries) == 0
-                or len(facts.base_keys) == 0
-            ),
-            leader_type_errors=_type_issues(
-                facts.leader_entries, "Leader"
-            ),
-            base_type_errors=_type_issues(facts.base_entries, "Base"),
+            leader_missing=_slot_legacy_missing(leader_slot),
+            base_missing=_slot_legacy_missing(base_slot),
+            leader_type_errors=_slot_type_issues(leader_slot),
+            base_type_errors=_slot_type_issues(base_slot),
             main_unresolved=main_unresolved,
             sideboard_issues=sideboard_issues,
-            leader_count_issue=_count_issue(facts.leader_counts),
-            base_count_issue=_count_issue(facts.base_counts),
+            leader_count_issue=_slot_legacy_count_issue(leader_slot),
+            base_count_issue=_slot_legacy_count_issue(base_slot),
             secondleader=facts.deck.secondleader,
             main_zone=tuple(facts.bad_main),
             deck_size_failure=(
@@ -622,14 +628,14 @@ class LegalityPolicy:
                 else None
             ),
             copy_limit_issues=self._legacy_copy_details(
-                facts.over_counts, facts.leader_keys, facts.base_keys
+                facts.over_counts, leader_keys, base_keys
             ),
             non_premier=self._legacy_non_premier_details(
                 facts.main_counts, facts.side_counts, facts.bad_sets
             ),
             suspended=self._legacy_suspended_details(
                 facts.combined_keys,
-                facts.leader_keys,
-                facts.base_keys,
+                leader_keys,
+                base_keys,
             ),
         )

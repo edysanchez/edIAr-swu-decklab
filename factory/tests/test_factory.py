@@ -1726,6 +1726,21 @@ class BacklogValidationTests(unittest.TestCase):
         data = make_backlog(make_item("valid-item"))
         self.assertEqual(backlog.validate_backlog(data), data)
 
+    def test_validate_accepts_null_optional_strings(self) -> None:
+        data = make_backlog(
+            make_item(
+                "null-optional",
+                scope=None,
+                source=None,
+                notes=None,
+            )
+        )
+        validated = backlog.validate_backlog(data)
+        item = validated["items"][0]
+        self.assertIsNone(item.get("scope"))
+        self.assertIsNone(item.get("source"))
+        self.assertIsNone(item.get("notes"))
+
 
 class MarkdownTests(unittest.TestCase):
     def test_markdown_targets_ignores_fenced_and_inline_code(self) -> None:

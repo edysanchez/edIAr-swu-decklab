@@ -48,9 +48,7 @@ def apply_mutation(deck: JsonDict, mutation: Mapping[str, object]) -> JsonDict:
     kind = mutation["type"]
     if kind == "set_leader_count":
         leader = _find_entry(deck, "Leader")
-        leader["count"] = int(
-            cast(int | str | float | bool, mutation["value"])
-        )
+        leader["count"] = _entry_count(mutation["value"])
     elif kind == "unit_in_leader_slot":
         if "mainDeck" in deck:
             leader = _find_entry(deck, "Leader")

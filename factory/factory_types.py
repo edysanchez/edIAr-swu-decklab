@@ -21,11 +21,11 @@ class _BacklogItemRequired(TypedDict):
 class BacklogItem(_BacklogItemRequired, total=False):
     data_touch: bool
     milestone: str | None
-    scope: str
+    scope: str | None
     acceptance: list[str]
     oracle: list[str]
-    source: str
-    notes: str
+    source: str | None
+    notes: str | None
 
 
 class BacklogData(TypedDict):

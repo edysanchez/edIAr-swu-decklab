@@ -162,6 +162,42 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(factory_config.ConfigError):
                 factory_config.load_config(root)
 
+    def test_rejects_empty_quality_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n[quality]\n'
+                'advisory_command = []\n'
+                'baseline = "baseline.json"\n',
+            )
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_non_string_quality_command_part(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff", 1]\n'
+                'baseline = "baseline.json"\n',
+            )
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
+    def test_rejects_blank_quality_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_config(
+                root,
+                '[product]\n[quality]\n'
+                'advisory_command = ["ruff"]\n'
+                'baseline = "  "\n',
+            )
+            with self.assertRaises(factory_config.ConfigError):
+                factory_config.load_config(root)
+
     def test_rejects_non_table_product(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -216,7 +216,7 @@
     {
       "id": "legality-presenter",
       "title": "Move legality presentation and legacy diagnostics out of the domain",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T2",
       "data_touch": false,

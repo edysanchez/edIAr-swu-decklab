@@ -354,7 +354,7 @@
     {
       "id": "legality-policy",
       "title": "Share one legality policy between both CLIs",
-      "status": "ready",
+      "status": "done",
       "priority": "next",
       "risk": "T3",
       "data_touch": false,

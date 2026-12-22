@@ -72,7 +72,7 @@ def _quality_config(payload: Mapping[str, object], path: Path) -> QualityConfig:
                 f"{path}: quality.advisory_command must be a non-empty list of strings"
             )
         command_value = tuple(
-            part.strip() for part in parts if isinstance(part, str)
+            part.strip() for part in cast(list[str], parts)
         )
     baseline = quality.get("baseline")
     baseline_value: str | None = None

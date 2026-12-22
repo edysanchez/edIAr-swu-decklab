@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 import quality
 from common import (
@@ -321,13 +322,13 @@ def print_checks(
     print(f"{'CHECK':<18} {'STATUS':<6} DETAIL")
     for check in checks:
         print(
-            f"{str(check['name']):<18} "
-            f"{str(check['status']):<6} "
+            f"{cast(str, check['name']):<18} "
+            f"{cast(str, check['status']):<6} "
             f"{check['detail']}"
         )
         if show_output and check["status"] == "FAIL" and check["output"]:
             print()
-            print(str(check["output"]))
+            print(cast(str, check["output"]))
             print()
 
 

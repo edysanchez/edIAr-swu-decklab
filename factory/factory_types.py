@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, TypeAlias, TypedDict, Union
+from typing import Dict, List, NotRequired, TypeAlias, TypedDict, Union
 
 JsonValue: TypeAlias = Union[
     None, bool, int, float, str, List["JsonValue"], Dict[str, "JsonValue"]
@@ -10,12 +10,15 @@ JsonValue: TypeAlias = Union[
 JsonDict: TypeAlias = Dict[str, JsonValue]
 
 
-class BacklogItem(TypedDict, total=False):
+class _BacklogItemRequired(TypedDict):
     id: str
     title: str
     status: str
     priority: str
     risk: str
+
+
+class BacklogItem(_BacklogItemRequired, total=False):
     data_touch: bool
     milestone: str | None
     scope: str
@@ -25,16 +28,16 @@ class BacklogItem(TypedDict, total=False):
     notes: str
 
 
-class BacklogData(TypedDict, total=False):
-    wip_limit: int
+class BacklogData(TypedDict):
     items: list[BacklogItem]
+    wip_limit: NotRequired[int]
 
 
-class OracleResult(TypedDict, total=False):
+class OracleResult(TypedDict):
     id: str
     description: str
     expected: JsonDict
     actual: JsonDict
     status: str
     source: str
-    error: str
+    error: NotRequired[str]

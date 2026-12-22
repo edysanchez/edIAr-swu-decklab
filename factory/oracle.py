@@ -40,8 +40,8 @@ def _find_entry(deck: Mapping[str, object], type_name: str) -> JsonDict:
     raise ValueError(f"fixture has no {type_name} entry")
 
 
-def _entry_count(entry: Mapping[str, object]) -> int:
-    return int(cast(int | str | float | bool, entry.get("count", 1)))
+def _entry_count(value: object) -> int:
+    return int(cast(int | str | float | bool, value))
 
 
 def apply_mutation(deck: JsonDict, mutation: Mapping[str, object]) -> JsonDict:
@@ -92,10 +92,12 @@ def apply_mutation(deck: JsonDict, mutation: Mapping[str, object]) -> JsonDict:
         )
         sideboard.append(copy.deepcopy(leader))
         sideboard[-1]["count"] = 1
-        while sum(_entry_count(entry) for entry in sideboard) > 10:
+        while (
+            sum(_entry_count(entry.get("count", 1)) for entry in sideboard) > 10
+        ):
             for entry in sideboard:
-                if _entry_count(entry) > 1:
-                    entry["count"] = _entry_count(entry) - 1
+                if _entry_count(entry.get("count", 1)) > 1:
+                    entry["count"] = _entry_count(entry["count"]) - 1
                     break
             else:
                 raise ValueError("cannot keep the sideboard within 10 cards")
@@ -198,7 +200,7 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
         return 2
 
     try:
-        raw_payload = cast(object, json.loads(cases_path.read_text(encoding="utf-8")))
+        raw_payload: object = json.loads(cases_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         return _cases_failure(f"cannot read oracle cases: {exc}", as_json)
     if not isinstance(raw_payload, dict):
@@ -324,12 +326,14 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
 def results_exit_code(results: Sequence[Mapping[str, object]]) -> int:
     if not results:
         return 2
-    statuses = [str(result.get("status", "")) for result in results]
-    if any(status not in {"PASS", "FAIL", "ERROR"} for status in statuses):
+    if any(
+        cast(str, result["status"]) not in {"PASS", "FAIL", "ERROR"}
+        for result in results
+    ):
         return 3
-    if any(status == "ERROR" for status in statuses):
+    if any(cast(str, result["status"]) == "ERROR" for result in results):
         return 3
-    if any(status == "FAIL" for status in statuses):
+    if any(cast(str, result["status"]) == "FAIL" for result in results):
         return 1
     return 0
 

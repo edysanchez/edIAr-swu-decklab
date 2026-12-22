@@ -296,7 +296,7 @@ def collect_findings(
         )
         return None, output, _result(status, detail, output)
     try:
-        parsed = cast(object, json.loads(proc.stdout))
+        parsed: object = json.loads(proc.stdout)
         if not isinstance(parsed, list) or not all(
             isinstance(finding, dict)
             for finding in cast(list[object], parsed)

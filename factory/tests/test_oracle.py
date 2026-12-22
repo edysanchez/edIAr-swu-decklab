@@ -89,7 +89,7 @@ class OracleMutationTests(unittest.TestCase):
         oracle.apply_mutation(deck, {"type": "leader_in_sideboard"})
         sideboard = cast("list[JsonDict]", deck["sideboard"])
         self.assertEqual(
-            sum(int(cast("int | str | float | bool", entry["count"])) for entry in sideboard),
+            sum(cast("int", entry["count"]) for entry in sideboard),
             10,
         )
         entry = cast("list[JsonDict]", deck["mainDeck"])[0]
@@ -131,6 +131,14 @@ class OracleExitCodeTests(unittest.TestCase):
         self.assertEqual(
             oracle.results_exit_code([{"status": "MAYBE"}]), 3
         )
+
+    def test_missing_status_raises_key_error(self) -> None:
+        with self.assertRaises(KeyError):
+            oracle.results_exit_code([{}])
+
+    def test_unhashable_status_raises_type_error(self) -> None:
+        with self.assertRaises(TypeError):
+            oracle.results_exit_code([{"status": []}])
 
 
 class OracleRunnerTests(unittest.TestCase):

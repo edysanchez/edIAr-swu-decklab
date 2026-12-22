@@ -121,7 +121,7 @@ def load_backlog() -> BacklogData:
     if not path.exists():
         raise FactoryError(f"backlog not found: {path}")
     try:
-        raw = cast(object, json.loads(path.read_text(encoding="utf-8")))
+        raw: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise FactoryError(f"{path}: cannot read backlog: {exc}") from exc
     data = validate_backlog(raw, path.name)
@@ -130,7 +130,7 @@ def load_backlog() -> BacklogData:
     return data
 
 
-def save_backlog(data: Mapping[str, object]) -> None:
+def save_backlog(data: BacklogData) -> None:
     path = backlog_path()
     target = backlog_target()
     tmp: Path | None = None
@@ -202,14 +202,13 @@ def process_label(item: Mapping[str, object]) -> str:
 
 def milestone_label(item: Mapping[str, object]) -> str:
     milestone = item.get("milestone")
-    if not isinstance(milestone, str) or not milestone:
+    if not milestone:
         return "—"
-    return MILESTONES.get(milestone, "—")
+    return MILESTONES.get(cast(str, milestone), "—")
 
 
 def _priority_rank(item: BacklogItem) -> int:
-    priority = item.get("priority")
-    return PRIORITIES.get(priority, 99) if isinstance(priority, str) else 99
+    return PRIORITIES.get(item.get("priority"), 99)
 
 
 def render_list(data: Mapping[str, object], show_all: bool = False) -> str:

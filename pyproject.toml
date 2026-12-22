@@ -62,22 +62,6 @@ extra_checks = true
 disallow_subclassing_any = true
 enable_error_code = ["ignore-without-code"]
 
-# The factory is still checked by mypy, but these eight modules carry
-# existing explicit-Any debt tracked in the typing-factory-explicit-any
-# follow-up; remove this waiver when that item lands.
-[[tool.mypy.overrides]]
-module = [
-  "backlog",
-  "checks",
-  "config",
-  "gitutil",
-  "oracle",
-  "oracle_gate",
-  "quality",
-  "worktree",
-]
-disallow_any_explicit = false
-
 # jsonschema ships without type stubs; tests still exercise it when installed.
 [[tool.mypy.overrides]]
 module = ["jsonschema"]

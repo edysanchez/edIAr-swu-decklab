@@ -15,9 +15,10 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 from common import EXIT_ERROR, EXIT_FAIL, EXIT_NOT_RUN, EXIT_PASS
 from config import FactoryConfig, load_config
@@ -87,7 +88,7 @@ def _code_label(code: object) -> str:
     return repr(code)
 
 
-def unknown_codes(findings: list[dict[str, Any]]) -> list[str]:
+def unknown_codes(findings: Sequence[Mapping[str, object]]) -> list[str]:
     labels: dict[str, str] = {}
     for finding in findings:
         code = finding.get("code")
@@ -106,7 +107,7 @@ def unknown_codes(findings: list[dict[str, Any]]) -> list[str]:
     return sorted(labels.values())
 
 
-def summarize(findings: list[dict[str, Any]]) -> dict[str, int]:
+def summarize(findings: Sequence[Mapping[str, object]]) -> dict[str, int]:
     summary = {
         "total": len(findings),
         "import_sorting": 0,
@@ -213,7 +214,7 @@ def read_summary(path: Path) -> dict[str, int]:
 
 
 def render_findings(
-    findings: list[dict[str, Any]],
+    findings: Sequence[Mapping[str, object]],
     summary: dict[str, int],
     cwd: Path | None = None,
 ) -> str:
@@ -242,7 +243,7 @@ def render_findings(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _result(status: str, detail: str, output: str = "") -> dict[str, Any]:
+def _result(status: str, detail: str, output: str = "") -> dict[str, str]:
     return {
         "name": "quality-advisory",
         "status": status,
@@ -253,7 +254,7 @@ def _result(status: str, detail: str, output: str = "") -> dict[str, Any]:
 
 def _run_advisory(
     command: tuple[str, ...], cwd: Path
-) -> tuple[subprocess.CompletedProcess[str] | None, dict[str, Any] | None]:
+) -> tuple[subprocess.CompletedProcess[str] | None, dict[str, str] | None]:
     try:
         return run(list(command), cwd=cwd), None
     except FileNotFoundError:
@@ -268,7 +269,7 @@ def _run_advisory(
 
 def collect_findings(
     cwd: Path, config: FactoryConfig
-) -> tuple[list[dict[str, Any]] | None, str, dict[str, Any] | None]:
+) -> tuple[list[Mapping[str, object]] | None, str, dict[str, str] | None]:
     quality = config.quality
     if not quality.advisory_command:
         return None, "", _result("SKIP", "no quality advisory configured")
@@ -295,11 +296,13 @@ def collect_findings(
         )
         return None, output, _result(status, detail, output)
     try:
-        findings = json.loads(proc.stdout)
-        if not isinstance(findings, list) or not all(
-            isinstance(finding, dict) for finding in findings
+        parsed = cast(object, json.loads(proc.stdout))
+        if not isinstance(parsed, list) or not all(
+            isinstance(finding, dict)
+            for finding in cast(list[object], parsed)
         ):
             raise ValueError("advisory output must be a list of findings")
+        findings = cast(list[Mapping[str, object]], parsed)
     except (json.JSONDecodeError, ValueError) as exc:
         return None, output, _result(
             "ERROR", f"invalid advisory output: {exc}", output
@@ -307,7 +310,7 @@ def collect_findings(
     return findings, output, None
 
 
-def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, Any]:
+def check_advisory(cwd: Path, config: FactoryConfig) -> dict[str, str]:
     quality = config.quality
     if not quality.advisory_command or not quality.baseline:
         return _result("SKIP", "no quality advisory configured")

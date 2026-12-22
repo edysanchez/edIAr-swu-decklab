@@ -280,6 +280,7 @@ class CollectChecksConfigTests(unittest.TestCase):
                 "factory/common.py",
                 "factory/config.py",
                 "factory/factory.py",
+                "factory/factory_types.py",
                 "factory/gitutil.py",
                 "factory/oracle.py",
                 "factory/oracle_gate.py",

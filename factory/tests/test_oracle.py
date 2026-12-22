@@ -44,30 +44,39 @@ class OracleMutationTests(unittest.TestCase):
         deck = oracle.apply_mutation(
             self.deck(), {"type": "set_leader_count", "value": 2}
         )
-        self.assertEqual(deck["mainDeck"][0]["count"], 2)
+        main_deck = cast("list[JsonDict]", deck["mainDeck"])
+        self.assertEqual(main_deck[0]["count"], 2)
 
     def test_unit_in_leader_slot(self) -> None:
         deck = oracle.apply_mutation(self.deck(), {"type": "unit_in_leader_slot"})
-        self.assertEqual(deck["mainDeck"][0]["card"]["type"]["name"], "Unit")
+        entry = cast("list[JsonDict]", deck["mainDeck"])[0]
+        card = cast("JsonDict", entry["card"])
+        card_type = cast("JsonDict", card["type"])
+        self.assertEqual(card_type["name"], "Unit")
 
     def test_unit_in_leader_slot_swudb(self) -> None:
-        deck = {
+        deck = cast("JsonDict", {
             "leader": {"id": "HMW_012", "count": 1},
             "base": {"id": "HMW_022", "count": 1},
             "deck": [{"id": "ASH_032", "count": 3}],
             "sideboard": [],
-        }
+        })
         oracle.apply_mutation(deck, {"type": "unit_in_leader_slot"})
         self.assertEqual(deck["leader"], {"id": "ASH_032", "count": 1})
 
     def test_leader_in_sideboard(self) -> None:
         deck = oracle.apply_mutation(self.deck(), {"type": "leader_in_sideboard"})
-        self.assertEqual(len(deck["mainDeck"]), 2)
-        self.assertEqual(len(deck["sideboard"]), 1)
-        self.assertEqual(deck["sideboard"][0]["card"]["type"]["name"], "Leader")
+        main_deck = cast("list[JsonDict]", deck["mainDeck"])
+        sideboard = cast("list[JsonDict]", deck["sideboard"])
+        self.assertEqual(len(main_deck), 2)
+        self.assertEqual(len(sideboard), 1)
+        entry = sideboard[0]
+        card = cast("JsonDict", entry["card"])
+        card_type = cast("JsonDict", card["type"])
+        self.assertEqual(card_type["name"], "Leader")
 
     def test_leader_in_sideboard_keeps_the_sideboard_at_ten(self) -> None:
-        deck = {
+        deck = cast("JsonDict", {
             "mainDeck": [
                 {"count": 1, "card": {"type": {"name": "Leader"}}},
                 {"count": 1, "card": {"type": {"name": "Base"}}},
@@ -76,10 +85,12 @@ class OracleMutationTests(unittest.TestCase):
                 {"count": 2, "card": {"type": {"name": "Unit"}}},
                 {"count": 8, "card": {"type": {"name": "Event"}}},
             ],
-        }
+        })
         oracle.apply_mutation(deck, {"type": "leader_in_sideboard"})
+        sideboard = cast("list[JsonDict]", deck["sideboard"])
         self.assertEqual(
-            sum(entry["count"] for entry in deck["sideboard"]), 10
+            sum(int(cast("int | str | float | bool", entry["count"])) for entry in sideboard),
+            10,
         )
         entry = cast("list[JsonDict]", deck["mainDeck"])[0]
         card = cast("JsonDict", entry["card"])

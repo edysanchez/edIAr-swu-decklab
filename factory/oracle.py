@@ -14,33 +14,43 @@ import json
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
+
+from factory_types import JsonDict, OracleResult
 
 DEFAULT_CASES = Path(__file__).resolve().parent / "oracle_cases" / "legality.json"
 EXPECTED_KEYS = {"validate.valid", "analyze.legality.ok"}
 
 
-def _entry_type(entry: dict[str, Any]) -> str:
-    card = entry.get("card", {})
+def _entry_type(entry: Mapping[str, object]) -> str:
+    card = cast(Mapping[str, object], entry.get("card", {}))
     type_info = card.get("type", {})
     if isinstance(type_info, dict):
         return str(type_info.get("name", ""))
     return str(type_info)
 
 
-def _find_entry(deck: dict[str, Any], type_name: str) -> dict[str, Any]:
-    for entry in deck.get("mainDeck", []):
+def _find_entry(deck: Mapping[str, object], type_name: str) -> JsonDict:
+    for raw_entry in cast(list[object], deck.get("mainDeck", [])):
+        entry = cast(Mapping[str, object], raw_entry)
         if _entry_type(entry) == type_name:
-            return cast(dict[str, Any], entry)
+            return cast(JsonDict, raw_entry)
     raise ValueError(f"fixture has no {type_name} entry")
 
 
-def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, Any]:
+def _entry_count(entry: Mapping[str, object]) -> int:
+    return int(cast(int | str | float | bool, entry.get("count", 1)))
+
+
+def apply_mutation(deck: JsonDict, mutation: Mapping[str, object]) -> JsonDict:
     kind = mutation["type"]
     if kind == "set_leader_count":
         leader = _find_entry(deck, "Leader")
-        leader["count"] = int(mutation["value"])
+        leader["count"] = int(
+            cast(int | str | float | bool, mutation["value"])
+        )
     elif kind == "unit_in_leader_slot":
         if "mainDeck" in deck:
             leader = _find_entry(deck, "Leader")
@@ -49,8 +59,8 @@ def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, 
             leader["count"] = 1
         else:
             entries = [
-                entry
-                for entry in deck.get("deck") or []
+                cast(JsonDict, entry)
+                for entry in cast(list[object], deck.get("deck") or [])
                 if isinstance(entry, dict) and entry.get("id")
             ]
             current_leader = deck.get("leader")
@@ -71,30 +81,38 @@ def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, 
                 raise ValueError(
                     "fixture has no non-leader deck entry for the leader slot"
                 )
-            deck["leader"] = {"id": str(entry["id"]), "count": 1}
+            deck["leader"] = cast(
+                JsonDict,
+                {"id": str(entry["id"]), "count": 1},
+            )
     elif kind == "leader_in_sideboard":
         leader = _find_entry(deck, "Leader")
-        sideboard = deck.setdefault("sideboard", [])
+        sideboard = cast(
+            list[JsonDict], deck.setdefault("sideboard", [])
+        )
         sideboard.append(copy.deepcopy(leader))
         sideboard[-1]["count"] = 1
-        while sum(int(entry.get("count", 1)) for entry in sideboard) > 10:
+        while sum(_entry_count(entry) for entry in sideboard) > 10:
             for entry in sideboard:
-                if int(entry.get("count", 1)) > 1:
-                    entry["count"] = int(entry["count"]) - 1
+                if _entry_count(entry) > 1:
+                    entry["count"] = _entry_count(entry) - 1
                     break
             else:
                 raise ValueError("cannot keep the sideboard within 10 cards")
     elif kind == "add_secondleader":
-        deck["secondleader"] = {"id": mutation.get("value", "ASH_011")}
+        deck["secondleader"] = cast(
+            JsonDict,
+            {"id": mutation.get("value", "ASH_011")},
+        )
     else:
         raise ValueError(f"unknown mutation: {kind}")
     return deck
 
 
-def _run_json(cmd: list[str], cwd: Path) -> dict[str, Any]:
+def _run_json(cmd: list[str], cwd: Path) -> JsonDict:
     proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=300)
     try:
-        return cast(dict[str, Any], json.loads(proc.stdout))
+        return cast(JsonDict, json.loads(proc.stdout))
     except json.JSONDecodeError as exc:
         raise RuntimeError(
             f"non-JSON output from {Path(cmd[1]).name} (exit "
@@ -103,7 +121,7 @@ def _run_json(cmd: list[str], cwd: Path) -> dict[str, Any]:
         ) from exc
 
 
-def _actual(deck_path: Path, root: Path) -> dict[str, Any]:
+def _actual(deck_path: Path, root: Path) -> JsonDict:
     validate = _run_json(
         [
             sys.executable,
@@ -129,16 +147,16 @@ def _actual(deck_path: Path, root: Path) -> dict[str, Any]:
 
 def _actual_from_payloads(
     validate: object, analyze: object
-) -> dict[str, Any]:
+) -> JsonDict:
     if not isinstance(validate, dict) or not isinstance(analyze, dict):
         raise RuntimeError("oracle CLI did not return a JSON object")
-    valid = validate.get("valid")
+    valid = cast(Mapping[str, object], validate).get("valid")
     if not isinstance(valid, bool):
         raise RuntimeError("validate_deck did not return a boolean 'valid'")
-    legality = analyze.get("legality")
+    legality = cast(Mapping[str, object], analyze).get("legality")
     if not isinstance(legality, dict):
         raise RuntimeError("swu_analyze did not return a 'legality' object")
-    ok = legality.get("ok")
+    ok = cast(Mapping[str, object], legality).get("ok")
     if not isinstance(ok, bool):
         raise RuntimeError("swu_analyze did not return a boolean 'legality.ok'")
     return {"validate.valid": valid, "analyze.legality.ok": ok}
@@ -180,11 +198,12 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
         return 2
 
     try:
-        payload = json.loads(cases_path.read_text(encoding="utf-8"))
+        raw_payload = cast(object, json.loads(cases_path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError) as exc:
         return _cases_failure(f"cannot read oracle cases: {exc}", as_json)
-    if not isinstance(payload, dict):
+    if not isinstance(raw_payload, dict):
         return _cases_failure("oracle cases must be a JSON object", as_json)
+    payload = cast(dict[str, object], raw_payload)
     raw_fixture = payload.get("fixture")
     if not isinstance(raw_fixture, str) or not raw_fixture:
         return _cases_failure("oracle cases are missing 'fixture'", as_json)
@@ -192,12 +211,16 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
     if not isinstance(raw_cases, list):
         return _cases_failure("oracle cases are missing a 'cases' list", as_json)
     default_fixture = raw_fixture
-    results: list[dict[str, Any]] = []
-    for raw_case in raw_cases:
-        case = raw_case if isinstance(raw_case, dict) else {}
+    results: list[OracleResult] = []
+    for raw_case in cast(list[object], raw_cases):
+        case: dict[str, object] = (
+            cast(dict[str, object], raw_case)
+            if isinstance(raw_case, dict)
+            else {}
+        )
         case_id = "<missing-id>"
         description = str(case.get("description", ""))
-        expected = case.get("expected")
+        expected: object = case.get("expected")
         source = str(case.get("source", ""))
         try:
             raw_id = case.get("id")
@@ -212,13 +235,15 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
                     "expected must contain exactly validate.valid and "
                     "analyze.legality.ok"
                 )
+            expected_table = cast(dict[str, object], expected)
             if not all(
-                isinstance(value, bool) for value in expected.values()
+                isinstance(value, bool) for value in expected_table.values()
             ):
                 raise ValueError("expected values must be booleans")
             mutation = case.get("mutation")
             if not isinstance(mutation, dict):
                 raise ValueError("case is missing a mutation")
+            mutation_table = cast(JsonDict, mutation)
             raw_fixture = case.get("fixture")
             fixture = _fixture_path(
                 root,
@@ -226,18 +251,21 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
                 str(raw_fixture) if raw_fixture else default_fixture,
                 per_case=bool(raw_fixture),
             )
-            deck = json.loads(fixture.read_text(encoding="utf-8"))
-            apply_mutation(deck, mutation)
+            deck = cast(JsonDict, json.loads(fixture.read_text(encoding="utf-8")))
+            apply_mutation(deck, mutation_table)
             with tempfile.TemporaryDirectory(prefix="factory-oracle-") as tmp:
                 deck_path = Path(tmp) / "deck.json"
                 deck_path.write_text(json.dumps(deck), encoding="utf-8")
                 actual = _actual(deck_path, root)
-                passed = all(actual[key] == expected[key] for key in expected)
+                expected_dict = cast(JsonDict, expected)
+                passed = all(
+                    actual[key] == expected_dict[key] for key in expected_dict
+                )
                 results.append(
                     {
                         "id": case_id,
                         "description": description,
-                        "expected": expected,
+                        "expected": expected_dict,
                         "actual": actual,
                         "status": "PASS" if passed else "FAIL",
                         "source": source,
@@ -248,7 +276,11 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
                 {
                     "id": case_id,
                     "description": description,
-                    "expected": expected if isinstance(expected, dict) else {},
+                    "expected": (
+                        cast(JsonDict, expected)
+                        if isinstance(expected, dict)
+                        else {}
+                    ),
                     "actual": {},
                     "status": "ERROR",
                     "source": source,
@@ -289,17 +321,15 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
     return results_exit_code(results)
 
 
-def results_exit_code(results: list[dict[str, Any]]) -> int:
+def results_exit_code(results: Sequence[Mapping[str, object]]) -> int:
     if not results:
         return 2
-    if any(
-        result["status"] not in {"PASS", "FAIL", "ERROR"}
-        for result in results
-    ):
+    statuses = [str(result.get("status", "")) for result in results]
+    if any(status not in {"PASS", "FAIL", "ERROR"} for status in statuses):
         return 3
-    if any(result["status"] == "ERROR" for result in results):
+    if any(status == "ERROR" for status in statuses):
         return 3
-    if any(result["status"] == "FAIL" for result in results):
+    if any(status == "FAIL" for status in statuses):
         return 1
     return 0
 

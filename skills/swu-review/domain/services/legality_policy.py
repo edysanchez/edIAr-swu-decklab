@@ -1,14 +1,14 @@
 """Domain service for SWU Premier deck legality rules.
 
 Both ``validate_deck`` and ``analysis`` consume this single policy. The policy
-depends only on the domain ``CardRepository`` port and a structural deck view,
-so it does not import infrastructure adapters or script-level modules.
+returns the canonical legality verdict plus neutral immutable evidence facts;
+CLI presentation and diagnostic compatibility live outside the domain.
 """
 
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Protocol, TypeAlias, TypedDict
+from typing import List, Literal, Optional, Protocol, TypedDict
 
 from domain.card_repository import CardData, CardRepository, Identity
 
@@ -16,6 +16,16 @@ PREMIER_SETS: frozenset[str] = frozenset(
     {"JTL", "LOF", "IBH", "SEC", "LAW", "ASH", "HMW"}
 )
 SUSPENDED: frozenset[Identity] = frozenset()  # None as of 2026-10-26
+MIN_DECK_SIZE = 50
+MAX_SIDEBOARD_SIZE = 10
+
+
+def card_type_matches(found_type: object, expected_type: str) -> bool:
+    return found_type == expected_type
+
+
+def is_leader_or_base_type(card_type: object) -> bool:
+    return card_type in ("Leader", "Base")
 
 
 class LegalityCheck(TypedDict):
@@ -77,75 +87,59 @@ class DeckView(Protocol):
 
 
 @dataclass(frozen=True)
-class WrongSlotType:
-    found_type: object
-
-
-@dataclass(frozen=True)
-class UnresolvedDetail:
-    zone: str
-    ref: object
-
-
-@dataclass(frozen=True)
-class SideboardZoneDetail:
-    key: Identity
-
-
-SideboardIssue: TypeAlias = UnresolvedDetail | SideboardZoneDetail
-
-
-@dataclass(frozen=True)
-class CountIssue:
-    total: int
-    entries: int
-
-
-@dataclass(frozen=True)
-class CopyLimitDetail:
+class CardMetadata:
     name: str
-    count: int
-
-
-@dataclass(frozen=True)
-class NonPremierDetail:
-    key: Identity
-    zone: str
-    name: str
+    subtitle: object
     set_code: str
 
 
 @dataclass(frozen=True)
-class SuspendedDetail:
-    key: Identity
-    name: str
+class EntryEvidence:
+    ref: object
+    count: int
+    identity: Optional[Identity]
+    resolved: bool
+    card_type: object
+
+    @property
+    def is_leader_or_base(self) -> bool:
+        return is_leader_or_base_type(self.card_type)
 
 
 @dataclass(frozen=True)
-class LegalityDetails:
-    """Structured facts needed to preserve legacy validator diagnostics."""
+class SlotEvidence:
+    zone: Literal["leader", "base"]
+    expected_type: Literal["Leader", "Base"]
+    entries: tuple[EntryEvidence, ...]
+    counts: tuple[int, ...]
+    keys: frozenset[Identity]
 
-    leader_missing: bool
-    base_missing: bool
-    leader_type_errors: tuple[WrongSlotType, ...]
-    base_type_errors: tuple[WrongSlotType, ...]
-    main_unresolved: tuple[UnresolvedDetail, ...]
-    sideboard_issues: tuple[SideboardIssue, ...]
-    leader_count_issue: Optional[CountIssue]
-    base_count_issue: Optional[CountIssue]
+
+@dataclass(frozen=True)
+class LegalityEvidence:
+    leader_slot: SlotEvidence
+    base_slot: SlotEvidence
     secondleader: bool
-    main_zone: tuple[Identity, ...]
+    main_entries: tuple[EntryEvidence, ...]
+    sideboard_entries: tuple[EntryEvidence, ...]
+    main_counts: tuple[tuple[Identity, int], ...]
+    side_counts: tuple[tuple[Identity, int], ...]
+    combined_keys: tuple[Identity, ...]
+    over_counts: tuple[tuple[Identity, int], ...]
+    bad_main: tuple[Identity, ...]
+    bad_sets: tuple[Identity, ...]
+    deck_size: int
+    sideboard_size: int
     deck_size_failure: Optional[int]
     sideboard_size_failure: Optional[int]
-    copy_limit_issues: tuple[CopyLimitDetail, ...]
-    non_premier: tuple[NonPremierDetail, ...]
-    suspended: tuple[SuspendedDetail, ...]
+    suspended: frozenset[Identity]
+    cards: tuple[tuple[Identity, CardMetadata], ...]
 
 
 @dataclass(frozen=True)
 class LegalityEvaluation:
     verdict: LegalityVerdict
-    details: LegalityDetails
+    evidence: LegalityEvidence
 
 
 def _identity(key: Identity) -> str:
@@ -179,21 +173,26 @@ def _zone_counts(entries: Sequence[DeckEntryView]) -> Counter[Identity]:
 
 
 def _card_is_leader_or_base(card: CardData) -> bool:
-    return card.get("type") in ("Leader", "Base")
+    return is_leader_or_base_type(card.get("type"))
 
 
-def _count_issue(counts: Sequence[int]) -> Optional[CountIssue]:
-    if len(counts) != 1 or counts[0] != 1:
-        return CountIssue(total=sum(counts), entries=len(counts))
-    return None
+def _card_metadata(card: CardData) -> CardMetadata:
+    return CardMetadata(
+        name=str(card.get("name", "")),
+        subtitle=card.get("subtitle"),
+        set_code=str(card.get("set", "")),
+    )
 
 
-def _legacy_name(card: CardData) -> str:
-    return str(card.get("name", ""))
-
-
-def _legacy_set(card: CardData) -> str:
-    return str(card.get("set", ""))
+def _entry_evidence(entry: DeckEntryView) -> EntryEvidence:
+    resolved = entry.resolved
+    return EntryEvidence(
+        ref=entry.ref,
+        count=entry.count,
+        identity=entry.identity,
+        resolved=resolved is not None,
+        card_type=resolved.card.get("type") if resolved is not None else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -229,6 +228,16 @@ class _ZoneSlot:
         )
 
 
+def _slot_evidence(slot: _ZoneSlot) -> SlotEvidence:
+    return SlotEvidence(
+        zone=slot.rule.zone,
+        expected_type=slot.rule.expected_type,
+        entries=tuple(_entry_evidence(entry) for entry in slot.entries),
+        counts=slot.counts,
+        keys=slot.keys,
+    )
+
+
 def _slot_check(slot: _ZoneSlot) -> tuple[bool, str]:
     """Return (ok, detail) for one leader/base slot with count 1."""
     rule = slot.rule
@@ -256,63 +265,9 @@ def _slot_type_check(slot: _ZoneSlot) -> tuple[bool, str]:
     resolved = slot.resolved
     if resolved is None:
         return True, f"Not checked: no {slot.rule.zone}"
-    if resolved.card.get("type") == expected:
+    if card_type_matches(resolved.card.get("type"), expected):
         return True, f"{expected} slot contains a {expected}"
     return False, f"{expected} slot does not contain a {expected}"
-
-
-def _slot_legacy_missing(slot: _ZoneSlot) -> bool:
-    return not slot.entries or not slot.keys
-
-
-def _slot_legacy_keys(slot: _ZoneSlot) -> set[Identity]:
-    """Rebuild slot keys with the legacy ordered set construction."""
-    keys: set[Identity] = set()
-    for entry in slot.entries:
-        key = entry.identity
-        if key is not None:
-            keys.add(key)
-    return keys
-
-
-def _slot_legacy_count_issue(slot: _ZoneSlot) -> Optional[CountIssue]:
-    return _count_issue(slot.counts)
-
-
-def _slot_type_issues(slot: _ZoneSlot) -> tuple[WrongSlotType, ...]:
-    issues: List[WrongSlotType] = []
-    for entry in slot.entries:
-        resolved = entry.resolved
-        if (
-            resolved is not None
-            and resolved.card.get("type") != slot.rule.expected_type
-        ):
-            issues.append(WrongSlotType(found_type=resolved.card.get("type")))
-    return tuple(issues)
-
-
-@dataclass(frozen=True)
-class _PolicyFacts:
-    """Raw facts shared by canonical checks and legacy CLI details.
-
-    The canonical ``analysis`` verdict and the legacy ``validate_deck``
-    diagnostics deliberately differ for some invalid edge cases (slot keys in
-    the sideboard, copy-limit exclusions and suspension coverage). Both paths
-    derive from these same counts and key lists, and each compatibility rule is
-    applied explicitly in its own helper.
-    """
-
-    deck: DeckView
-    leader_slot: _ZoneSlot
-    base_slot: _ZoneSlot
-    main_counts: Counter[Identity]
-    side_counts: Counter[Identity]
-    combined_keys: tuple[Identity, ...]
-    bad_main: List[Identity]
-    bad_sets: List[Identity]
-    over_counts: List[tuple[Identity, int]]
-    deck_size: int
-    sideboard_size: int
 
 
 class LegalityPolicy:
@@ -332,20 +287,8 @@ class LegalityPolicy:
     def _card(self, key: Identity) -> CardData:
         return self.card_repository.get_card(key) or {}
 
-    def _legacy_copy_name(self, key: Identity) -> str:
-        card = self.card_repository.get_card(key)
-        if not card:
-            return str(key)
-        name = _legacy_name(card)
-        subtitle = card.get("subtitle")
-        return f"{name} - {subtitle}" if subtitle else name
-
-    def _legacy_suspended_name(self, key: Identity) -> str:
-        card = self.card_repository.get_card(key)
-        return _legacy_name(card) if card else str(key)
-
     def evaluate(self, deck: DeckView) -> LegalityVerdict:
-        return self.evaluate_detailed(deck).verdict
+        return self.evaluate_with_evidence(deck).verdict
 
     def _check_leader_base(
         self,
@@ -374,7 +317,7 @@ class LegalityPolicy:
         )
         return leader_slot, base_slot
 
-    def evaluate_detailed(self, deck: DeckView) -> LegalityEvaluation:
+    def evaluate_with_evidence(self, deck: DeckView) -> LegalityEvaluation:
         errors: List[str] = []
         warnings: List[str] = []
         checks: List[LegalityCheck] = []
@@ -397,8 +340,10 @@ class LegalityPolicy:
         leader = leader_slot.resolved
         base = base_slot.resolved
 
-        main_counts = _zone_counts(deck.main)
-        side_counts = _zone_counts(deck.sideboard)
+        main_zone = deck.main
+        sideboard_zone = deck.sideboard
+        main_counts = _zone_counts(main_zone)
+        side_counts = _zone_counts(sideboard_zone)
         combined = Counter(main_counts)
         combined.update(side_counts)
         combined_keys = tuple(combined)
@@ -426,14 +371,18 @@ class LegalityPolicy:
 
         n = sum(main_counts.values())
         side_n = sum(side_counts.values())
+        deck_size_failure = n if n < MIN_DECK_SIZE else None
+        sideboard_size_failure = (
+            side_n if side_n > MAX_SIDEBOARD_SIZE else None
+        )
         check(
             "deck_size",
-            n >= 50,
+            deck_size_failure is None,
             f"Draw deck must be at least 50 cards (found: {n})",
         )
         check(
             "sideboard_size",
-            side_n <= 10,
+            sideboard_size_failure is None,
             f"Sideboard must be at most 10 cards (found: {side_n})",
         )
 
@@ -474,7 +423,7 @@ class LegalityPolicy:
         )
 
         # Canonical analysis check: combined identities plus the first resolved
-        # leader/base only; legacy details cover every leader/base slot key.
+        # leader/base only.
         suspended_keys = set(combined)
         if leader:
             suspended_keys.add(leader.key)
@@ -489,167 +438,41 @@ class LegalityPolicy:
             else f"Suspended cards: {', '.join(_identity(k) for k in suspended)}",
         )
 
-        facts = _PolicyFacts(
-            deck=deck,
-            leader_slot=leader_slot,
-            base_slot=base_slot,
-            main_counts=main_counts,
-            side_counts=side_counts,
+        card_keys: dict[Identity, None] = {
+            key: None for key in combined_keys
+        }
+        for key in leader_slot.keys | base_slot.keys:
+            card_keys.setdefault(key, None)
+        card_metadata: List[tuple[Identity, CardMetadata]] = []
+        for key in card_keys:
+            card = self.card_repository.get_card(key)
+            if card:
+                card_metadata.append((key, _card_metadata(card)))
+        evidence = LegalityEvidence(
+            leader_slot=_slot_evidence(leader_slot),
+            base_slot=_slot_evidence(base_slot),
+            secondleader=deck.secondleader,
+            main_entries=tuple(_entry_evidence(entry) for entry in main_zone),
+            sideboard_entries=tuple(
+                _entry_evidence(entry) for entry in sideboard_zone
+            ),
+            main_counts=tuple(main_counts.items()),
+            side_counts=tuple(side_counts.items()),
             combined_keys=combined_keys,
-            bad_main=bad_main,
-            bad_sets=bad_sets,
-            over_counts=over_counts,
+            over_counts=tuple(over_counts),
+            bad_main=tuple(bad_main),
+            bad_sets=tuple(bad_sets),
             deck_size=n,
             sideboard_size=side_n,
+            deck_size_failure=deck_size_failure,
+            sideboard_size_failure=sideboard_size_failure,
+            suspended=self.suspended,
+            cards=tuple(card_metadata),
         )
-        details = self._build_details(facts)
         verdict: LegalityVerdict = {
             "ok": not errors,
             "errors": errors,
             "warnings": warnings,
             "checks": checks,
         }
-        return LegalityEvaluation(verdict=verdict, details=details)
-
-    def _entry_details(
-        self,
-        deck: DeckView,
-        leader_keys: frozenset[Identity],
-        base_keys: frozenset[Identity],
-    ) -> tuple[
-        tuple[UnresolvedDetail, ...],
-        tuple[SideboardIssue, ...],
-    ]:
-        main_unresolved = tuple(
-            UnresolvedDetail(zone="main", ref=entry.ref)
-            for entry in deck.main
-            if entry.identity is None
-        )
-        sideboard_issues: List[SideboardIssue] = []
-        for entry in deck.sideboard:
-            key = entry.identity
-            if key is None:
-                sideboard_issues.append(
-                    UnresolvedDetail(zone="sideboard", ref=entry.ref)
-                )
-                continue
-            resolved = entry.resolved
-            card_data = resolved.card if resolved is not None else {}
-            # Legacy validate_deck rule: per entry, also treat identities that
-            # occupy a leader/base slot as illegal in the sideboard even when
-            # their catalogue card is not a Leader/Base.
-            if (
-                key in leader_keys
-                or key in base_keys
-                or _card_is_leader_or_base(card_data)
-            ):
-                sideboard_issues.append(SideboardZoneDetail(key=key))
-        return main_unresolved, tuple(sideboard_issues)
-
-    def _legacy_copy_details(
-        self,
-        over_counts: List[tuple[Identity, int]],
-        leader_keys: frozenset[Identity],
-        base_keys: frozenset[Identity],
-    ) -> tuple[CopyLimitDetail, ...]:
-        # Legacy validate_deck excludes every leader/base slot key, whereas
-        # the canonical analysis check excludes only the first resolved pair.
-        excluded = leader_keys | base_keys
-        return tuple(
-            CopyLimitDetail(name=self._legacy_copy_name(key), count=count)
-            for key, count in over_counts
-            if key not in excluded
-        )
-
-    def _legacy_non_premier_details(
-        self,
-        main_counts: Counter[Identity],
-        side_counts: Counter[Identity],
-        bad_sets: List[Identity],
-    ) -> tuple[NonPremierDetail, ...]:
-        bad_set_keys = set(bad_sets)
-        non_premier: List[NonPremierDetail] = []
-        for zone, counts in (("main", main_counts), ("sideboard", side_counts)):
-            for key in counts:
-                if key not in bad_set_keys:
-                    continue
-                card = self.card_repository.get_card(key)
-                if not card:
-                    continue
-                non_premier.append(
-                    NonPremierDetail(
-                        key=key,
-                        zone=zone,
-                        name=_legacy_name(card),
-                        set_code=_legacy_set(card),
-                    )
-                )
-        return tuple(non_premier)
-
-    def _legacy_suspended_details(
-        self,
-        combined_keys: Sequence[Identity],
-        leader_slot: _ZoneSlot,
-        base_slot: _ZoneSlot,
-    ) -> tuple[SuspendedDetail, ...]:
-        # Legacy validate_deck covers combined identities plus every
-        # leader/base slot key; canonical analysis only adds the first resolved
-        # leader/base pair. Rebuild plain sets from the ordered slot entries so
-        # the legacy set-union iteration order stays identical.
-        all_identities: dict[Identity, None] = {}
-        for key in combined_keys:
-            all_identities.setdefault(key, None)
-        legacy_slot_keys = _slot_legacy_keys(
-            leader_slot
-        ) | _slot_legacy_keys(base_slot)
-        for key in legacy_slot_keys:
-            all_identities.setdefault(key, None)
-        return tuple(
-            SuspendedDetail(
-                key=key,
-                name=self._legacy_suspended_name(key),
-            )
-            for key in all_identities
-            if key in self.suspended
-        )
-
-    def _build_details(self, facts: _PolicyFacts) -> LegalityDetails:
-        leader_slot = facts.leader_slot
-        base_slot = facts.base_slot
-        leader_keys = leader_slot.keys
-        base_keys = base_slot.keys
-
-        main_unresolved, sideboard_issues = self._entry_details(
-            facts.deck, leader_keys, base_keys
-        )
-        return LegalityDetails(
-            leader_missing=_slot_legacy_missing(leader_slot),
-            base_missing=_slot_legacy_missing(base_slot),
-            leader_type_errors=_slot_type_issues(leader_slot),
-            base_type_errors=_slot_type_issues(base_slot),
-            main_unresolved=main_unresolved,
-            sideboard_issues=sideboard_issues,
-            leader_count_issue=_slot_legacy_count_issue(leader_slot),
-            base_count_issue=_slot_legacy_count_issue(base_slot),
-            secondleader=facts.deck.secondleader,
-            main_zone=tuple(facts.bad_main),
-            deck_size_failure=(
-                facts.deck_size if facts.deck_size < 50 else None
-            ),
-            sideboard_size_failure=(
-                facts.sideboard_size
-                if facts.sideboard_size > 10
-                else None
-            ),
-            copy_limit_issues=self._legacy_copy_details(
-                facts.over_counts, leader_keys, base_keys
-            ),
-            non_premier=self._legacy_non_premier_details(
-                facts.main_counts, facts.side_counts, facts.bad_sets
-            ),
-            suspended=self._legacy_suspended_details(
-                facts.combined_keys,
-                leader_slot,
-                base_slot,
-            ),
-        )
+        return LegalityEvaluation(verdict=verdict, evidence=evidence)

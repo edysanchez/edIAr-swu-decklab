@@ -17,13 +17,9 @@ import swu_cards as sc
 from card_resolver import CardIndex, UnresolvedCard
 from domain.card_repository import CardData, Identity
 from domain.services.aspect_penalty_service import AspectPenaltyService
-from domain.services.legality_policy import (
-    LegalityDetails,
-    LegalityEvaluation,
-    LegalityPolicy,
-    UnresolvedDetail,
-)
+from domain.services.legality_policy import LegalityPolicy
 from infrastructure.card_db_repository import CardDBRepository
+from legality_presenter import render_legacy_errors
 
 
 def resolve_card(
@@ -63,103 +59,6 @@ def calculate_aspect_penalty(
     return result["total"], result["max"]
 
 
-def _leader_base_errors(details: LegalityDetails) -> List[str]:
-    errors: List[str] = []
-    if details.leader_missing:
-        errors.append("No leader found or leader could not be resolved")
-    if details.base_missing:
-        errors.append("No base found or base could not be resolved")
-    for type_issue in details.leader_type_errors:
-        errors.append(
-            "Leader slot must contain a Leader card "
-            f"(found: {type_issue.found_type})"
-        )
-    for type_issue in details.base_type_errors:
-        errors.append(
-            f"Base slot must contain a Base card (found: {type_issue.found_type})"
-        )
-    return errors
-
-
-def _entry_errors(details: LegalityDetails) -> List[str]:
-    errors: List[str] = []
-    for unresolved in details.main_unresolved:
-        errors.append(f"Could not resolve card in deck: {unresolved.ref}")
-    for sideboard_issue in details.sideboard_issues:
-        if isinstance(sideboard_issue, UnresolvedDetail):
-            errors.append(
-                f"Could not resolve card in sideboard: {sideboard_issue.ref}"
-            )
-        else:
-            errors.append(
-                f"Leader or base cannot be in sideboard: {sideboard_issue.key}"
-            )
-    return errors
-
-
-def _structure_errors(details: LegalityDetails) -> List[str]:
-    errors: List[str] = []
-    if details.leader_count_issue is not None:
-        leader_count = details.leader_count_issue
-        errors.append(
-            "Must have exactly 1 leader "
-            f"(found: {leader_count.total} in {leader_count.entries} entries)"
-        )
-    if details.base_count_issue is not None:
-        base_count = details.base_count_issue
-        errors.append(
-            "Must have exactly 1 base "
-            f"(found: {base_count.total} in {base_count.entries} entries)"
-        )
-    if details.secondleader:
-        errors.append("secondleader is not legal in Premier")
-    for key in details.main_zone:
-        errors.append(f"Leader or base cannot be in draw deck: {key}")
-    if details.deck_size_failure is not None:
-        errors.append(
-            f"Draw deck must be at least 50 cards "
-            f"(found: {details.deck_size_failure})"
-        )
-    if details.sideboard_size_failure is not None:
-        errors.append(
-            f"Sideboard must be at most 10 cards "
-            f"(found: {details.sideboard_size_failure})"
-        )
-    for copy_issue in details.copy_limit_issues:
-        errors.append(
-            f"Too many copies of {copy_issue.name}: {copy_issue.count} (max 3)"
-        )
-    return errors
-
-
-def _card_errors(details: LegalityDetails) -> List[str]:
-    errors: List[str] = []
-    for set_issue in details.non_premier:
-        if set_issue.zone == "main":
-            errors.append(
-                f"Card {set_issue.name} is from non-Premier set {set_issue.set_code}"
-            )
-        else:
-            errors.append(
-                "Sideboard card "
-                f"{set_issue.name} is from non-Premier set {set_issue.set_code}"
-            )
-    for suspended in details.suspended:
-        errors.append(f"Card {suspended.name} is suspended")
-    return errors
-
-
-def _legacy_errors(evaluation: LegalityEvaluation) -> List[str]:
-    """Render policy details with the legacy ``validate_deck`` diagnostics."""
-    details = evaluation.details
-    return [
-        *_leader_base_errors(details),
-        *_entry_errors(details),
-        *_structure_errors(details),
-        *_card_errors(details),
-    ]
-
-
 def validate_deck(
     deck_path: str | Path,
     verbose: bool = True,
@@ -194,14 +93,15 @@ def validate_deck(
         entry.count for entry in deck.sideboard if entry.identity is not None
     )
 
+    repository = CardDBRepository(card_db)
     policy = LegalityPolicy(
-        CardDBRepository(card_db),
+        repository,
         premier_sets=C.PREMIER_SETS,
         suspended=C.SUSPENDED,
     )
-    evaluation = policy.evaluate_detailed(deck)
+    evaluation = policy.evaluate_with_evidence(deck)
     verdict = evaluation.verdict
-    errors = _legacy_errors(evaluation)
+    errors = render_legacy_errors(evaluation)
     warnings = verdict["warnings"]
     valid = len(errors) == 0
     deck_size = sum(deck_cards.values())

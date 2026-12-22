@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Lock legacy ``validate_deck`` diagnostics through the shared policy."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -18,11 +20,6 @@ import constants as C  # noqa: E402
 import swu_cards  # noqa: E402
 import validate_deck  # noqa: E402
 from domain.card_repository import CardData, Identity  # noqa: E402
-from domain.services.legality_policy import (  # noqa: E402
-    LegalityDetails,
-    LegalityEvaluation,
-    LegalityVerdict,
-)
 from json_types import JsonDict  # noqa: E402
 
 LEADER: Identity = ("Synthetic Leader", "Prime")
@@ -49,6 +46,7 @@ def _card(
         "subtitle": subtitle,
         "set": set_code,
         "type": card_type,
+        "number": "1",
     }
 
 
@@ -319,49 +317,101 @@ class ValidateDeckDiagnosticsTest(unittest.TestCase):
                 )
 
     def test_valid_follows_rendered_legacy_errors(self) -> None:
-        verdict: LegalityVerdict = {
-            "ok": False,
-            "errors": ["canonical only"],
-            "warnings": [],
-            "checks": [],
-        }
-        details = LegalityDetails(
-            leader_missing=False,
-            base_missing=False,
-            leader_type_errors=(),
-            base_type_errors=(),
-            main_unresolved=(),
-            sideboard_issues=(),
-            leader_count_issue=None,
-            base_count_issue=None,
-            secondleader=False,
-            main_zone=(),
-            deck_size_failure=None,
-            sideboard_size_failure=None,
-            copy_limit_issues=(),
-            non_premier=(),
-            suspended=(),
-        )
-        evaluation = LegalityEvaluation(verdict=verdict, details=details)
-
-        class FakePolicy:
-            def __init__(self, *args: object, **kwargs: object) -> None:
-                pass
-
-            def evaluate_detailed(
-                self, deck: object
-            ) -> LegalityEvaluation:
-                return evaluation
-
         cards = {UNIT_ONE: _card("Unit One")}
         with mock.patch.object(
-            validate_deck, "LegalityPolicy", FakePolicy
+            validate_deck, "render_legacy_errors", return_value=[]
         ):
             valid, errors = _validate(
                 [_entry("Unit", "Unit One")], cards
             )
         self.assertEqual(errors, [])
         self.assertTrue(valid)
+
+    def _run_cli(
+        self,
+        deck: list[JsonDict],
+        cards: dict[Identity, CardData],
+        args: list[str],
+    ) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deck.json"
+            path.write_text(json.dumps(deck), encoding="utf-8")
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            argv = ["validate_deck.py", str(path), *args]
+            with (
+                mock.patch.object(
+                    swu_cards, "load_swu_cards", return_value=cards
+                ),
+                mock.patch.object(C, "SUSPENDED", frozenset()),
+                mock.patch.object(sys, "argv", argv),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    validate_deck.main()
+            code = (
+                raised.exception.code
+                if isinstance(raised.exception.code, int)
+                else -1
+            )
+            return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_cli_json_output_and_exit_code(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", card_type="Leader", subtitle="Prime"
+            ),
+            BASE: _card(
+                "Synthetic Base", card_type="Base", subtitle="Endor"
+            ),
+            UNIT_ONE: _card("Unit One"),
+        }
+        deck = [
+            _entry("Leader", "Synthetic Leader", "Prime"),
+            _entry("Base", "Synthetic Base", "Endor"),
+            _entry("Unit", "Unit One"),
+        ]
+        code, stdout, stderr = self._run_cli(
+            deck, cards, ["--json", "--quiet"]
+        )
+        expected = {
+            "valid": False,
+            "errors": ["Draw deck must be at least 50 cards (found: 1)"],
+            "warnings": [],
+        }
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, json.dumps(expected, indent=2) + "\n")
+        self.assertEqual(stderr, "")
+
+    def test_cli_verbose_output_and_exit_code(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", card_type="Leader", subtitle="Prime"
+            ),
+            BASE: _card(
+                "Synthetic Base", card_type="Base", subtitle="Endor"
+            ),
+            UNIT_ONE: _card("Unit One"),
+        }
+        deck = [
+            _entry("Leader", "Synthetic Leader", "Prime"),
+            _entry("Base", "Synthetic Base", "Endor"),
+            _entry("Unit", "Unit One"),
+        ]
+        code, stdout, stderr = self._run_cli(deck, cards, [])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn(
+            "  Draw deck: 1 cards\n  Sideboard: 0 cards\n", stdout
+        )
+        self.assertIn(
+            "  ❌ ILLEGAL (1 error(s))\n"
+            "     - Draw deck must be at least 50 cards (found: 1)\n",
+            stdout,
+        )
+        self.assertIn("  Leader: Synthetic Leader - Prime (HMW 1)", stdout)
+        self.assertIn("  Base: Synthetic Base - Endor (HMW 1)", stdout)
 
 
 if __name__ == "__main__":

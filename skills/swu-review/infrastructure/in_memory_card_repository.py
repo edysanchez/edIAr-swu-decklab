@@ -6,7 +6,7 @@ making tests faster and more reliable.
 
 from typing import Dict, List, Optional
 
-from infrastructure.card_repository import CardData, CardRepository, Identity
+from domain.card_repository import CardData, CardRepository, Identity
 
 
 class InMemoryCardRepository(CardRepository):

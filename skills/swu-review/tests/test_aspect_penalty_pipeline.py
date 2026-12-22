@@ -15,7 +15,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import analysis  # noqa: E402
 import validate_deck  # noqa: E402
-from infrastructure.card_repository import CardData, Identity  # noqa: E402
+from domain.card_repository import CardData, Identity  # noqa: E402
 
 DOUBLE = ("Synthetic Double Aspect", "")
 LEADER = ("Synthetic Leader", "Prime")

@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import deck_model as dm
 import swu_cards as sc
 from card_resolver import CardIndex
-from infrastructure.card_repository import CardData
+from domain.card_repository import CardData
 
 DECK_SIZE = 50
 OPEN_HAND = 6

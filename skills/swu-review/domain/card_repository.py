@@ -1,4 +1,4 @@
-"""Protocol/Interface for Card Repository.
+"""Domain types and repository port for card data.
 
 Defines the contract that both in-memory and real implementations must follow.
 This enables dependency injection and loose coupling between domain logic

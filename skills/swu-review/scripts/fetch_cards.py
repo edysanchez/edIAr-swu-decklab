@@ -20,8 +20,8 @@ from json_types import JsonDict
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from domain.card_repository import CardData  # noqa: E402
 from infrastructure.card_normalizer import normalize_card_data  # noqa: E402
-from infrastructure.card_repository import CardData  # noqa: E402
 
 PREMIER_SETS = ["JTL", "LOF", "IBH", "SEC", "LAW", "ASH", "HMW"]
 API_BASE = "https://api.swu-db.com"

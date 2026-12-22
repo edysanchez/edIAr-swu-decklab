@@ -101,7 +101,7 @@ def validate_deck(
     )
     evaluation = policy.evaluate_with_evidence(deck)
     verdict = evaluation.verdict
-    errors = render_legacy_errors(evaluation, repository)
+    errors = render_legacy_errors(evaluation)
     warnings = verdict["warnings"]
     valid = len(errors) == 0
     deck_size = sum(deck_cards.values())

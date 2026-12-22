@@ -16,6 +16,16 @@ PREMIER_SETS: frozenset[str] = frozenset(
     {"JTL", "LOF", "IBH", "SEC", "LAW", "ASH", "HMW"}
 )
 SUSPENDED: frozenset[Identity] = frozenset()  # None as of 2026-10-26
+MIN_DECK_SIZE = 50
+MAX_SIDEBOARD_SIZE = 10
+
+
+def card_type_matches(found_type: object, expected_type: str) -> bool:
+    return found_type == expected_type
+
+
+def is_leader_or_base_type(card_type: object) -> bool:
+    return card_type in ("Leader", "Base")
 
 
 class LegalityCheck(TypedDict):
@@ -77,12 +87,23 @@ class DeckView(Protocol):
 
 
 @dataclass(frozen=True)
+class CardMetadata:
+    name: str
+    subtitle: object
+    set_code: str
+
+
+@dataclass(frozen=True)
 class EntryEvidence:
     ref: object
     count: int
     identity: Optional[Identity]
     resolved: bool
     card_type: object
+
+    @property
+    def is_leader_or_base(self) -> bool:
+        return is_leader_or_base_type(self.card_type)
 
 
 @dataclass(frozen=True)
@@ -109,7 +130,10 @@ class LegalityEvidence:
     bad_sets: tuple[Identity, ...]
     deck_size: int
     sideboard_size: int
+    deck_size_failure: Optional[int]
+    sideboard_size_failure: Optional[int]
     suspended: frozenset[Identity]
+    cards: tuple[tuple[Identity, CardMetadata], ...]
 
 
 @dataclass(frozen=True)
@@ -149,7 +173,15 @@ def _zone_counts(entries: Sequence[DeckEntryView]) -> Counter[Identity]:
 
 
 def _card_is_leader_or_base(card: CardData) -> bool:
-    return card.get("type") in ("Leader", "Base")
+    return is_leader_or_base_type(card.get("type"))
+
+
+def _card_metadata(card: CardData) -> CardMetadata:
+    return CardMetadata(
+        name=str(card.get("name", "")),
+        subtitle=card.get("subtitle"),
+        set_code=str(card.get("set", "")),
+    )
 
 
 def _entry_evidence(entry: DeckEntryView) -> EntryEvidence:
@@ -233,7 +265,7 @@ def _slot_type_check(slot: _ZoneSlot) -> tuple[bool, str]:
     resolved = slot.resolved
     if resolved is None:
         return True, f"Not checked: no {slot.rule.zone}"
-    if resolved.card.get("type") == expected:
+    if card_type_matches(resolved.card.get("type"), expected):
         return True, f"{expected} slot contains a {expected}"
     return False, f"{expected} slot does not contain a {expected}"
 
@@ -339,14 +371,18 @@ class LegalityPolicy:
 
         n = sum(main_counts.values())
         side_n = sum(side_counts.values())
+        deck_size_failure = n if n < MIN_DECK_SIZE else None
+        sideboard_size_failure = (
+            side_n if side_n > MAX_SIDEBOARD_SIZE else None
+        )
         check(
             "deck_size",
-            n >= 50,
+            deck_size_failure is None,
             f"Draw deck must be at least 50 cards (found: {n})",
         )
         check(
             "sideboard_size",
-            side_n <= 10,
+            sideboard_size_failure is None,
             f"Sideboard must be at most 10 cards (found: {side_n})",
         )
 
@@ -402,6 +438,16 @@ class LegalityPolicy:
             else f"Suspended cards: {', '.join(_identity(k) for k in suspended)}",
         )
 
+        card_keys: dict[Identity, None] = {
+            key: None for key in combined_keys
+        }
+        for key in leader_slot.keys | base_slot.keys:
+            card_keys.setdefault(key, None)
+        card_metadata: List[tuple[Identity, CardMetadata]] = []
+        for key in card_keys:
+            card = self.card_repository.get_card(key)
+            if card:
+                card_metadata.append((key, _card_metadata(card)))
         evidence = LegalityEvidence(
             leader_slot=_slot_evidence(leader_slot),
             base_slot=_slot_evidence(base_slot),
@@ -418,7 +464,10 @@ class LegalityPolicy:
             bad_sets=tuple(bad_sets),
             deck_size=n,
             sideboard_size=side_n,
+            deck_size_failure=deck_size_failure,
+            sideboard_size_failure=sideboard_size_failure,
             suspended=self.suspended,
+            cards=tuple(card_metadata),
         )
         verdict: LegalityVerdict = {
             "ok": not errors,

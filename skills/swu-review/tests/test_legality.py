@@ -72,6 +72,82 @@ class LegalityTest(unittest.TestCase):
         errors = " ".join(out["legality"]["errors"]).lower()
         self.assertIn(needle, errors, out["legality"]["errors"])
 
+    def test_canonical_legality_checks_match_exact_order_and_details(
+        self,
+    ) -> None:
+        out = build_from(load_case())
+        self.assertEqual(
+            out["legality"]["checks"],
+            [
+                {
+                    "id": "unresolved",
+                    "ok": True,
+                    "detail": "All card references resolved",
+                },
+                {
+                    "id": "leader",
+                    "ok": True,
+                    "detail": "Exactly one leader",
+                },
+                {
+                    "id": "base",
+                    "ok": True,
+                    "detail": "Exactly one base",
+                },
+                {
+                    "id": "secondleader",
+                    "ok": True,
+                    "detail": "No secondleader field",
+                },
+                {
+                    "id": "leader_type",
+                    "ok": True,
+                    "detail": "Leader slot contains a Leader",
+                },
+                {
+                    "id": "base_type",
+                    "ok": True,
+                    "detail": "Base slot contains a Base",
+                },
+                {
+                    "id": "main_zone",
+                    "ok": True,
+                    "detail": "Draw deck contains no leader or base",
+                },
+                {
+                    "id": "sideboard_zone",
+                    "ok": True,
+                    "detail": "Sideboard contains no leader or base",
+                },
+                {
+                    "id": "deck_size",
+                    "ok": True,
+                    "detail": "Draw deck must be at least 50 cards (found: 50)",
+                },
+                {
+                    "id": "sideboard_size",
+                    "ok": True,
+                    "detail": "Sideboard must be at most 10 cards (found: 0)",
+                },
+                {
+                    "id": "copy_limit",
+                    "ok": True,
+                    "detail": "All identities within 3 copies",
+                },
+                {
+                    "id": "premier_sets",
+                    "ok": True,
+                    "detail": "All cards from Premier sets",
+                },
+                {
+                    "id": "suspended",
+                    "ok": True,
+                    "detail": "No suspended cards",
+                },
+            ],
+        )
+        self.assertEqual(out["legality"]["errors"], [])
+
     def test_duplicate_leader_entry_is_illegal(self) -> None:
         deck = load_case()
         main_deck(deck).append(copy.deepcopy(entry_of_type(deck, "Leader")))

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Lock legacy ``validate_deck`` diagnostics through the shared policy."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -44,6 +46,7 @@ def _card(
         "subtitle": subtitle,
         "set": set_code,
         "type": card_type,
+        "number": "1",
     }
 
 
@@ -323,6 +326,92 @@ class ValidateDeckDiagnosticsTest(unittest.TestCase):
             )
         self.assertEqual(errors, [])
         self.assertTrue(valid)
+
+    def _run_cli(
+        self,
+        deck: list[JsonDict],
+        cards: dict[Identity, CardData],
+        args: list[str],
+    ) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deck.json"
+            path.write_text(json.dumps(deck), encoding="utf-8")
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            argv = ["validate_deck.py", str(path), *args]
+            with (
+                mock.patch.object(
+                    swu_cards, "load_swu_cards", return_value=cards
+                ),
+                mock.patch.object(C, "SUSPENDED", frozenset()),
+                mock.patch.object(sys, "argv", argv),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    validate_deck.main()
+            code = (
+                raised.exception.code
+                if isinstance(raised.exception.code, int)
+                else -1
+            )
+            return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_cli_json_output_and_exit_code(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", card_type="Leader", subtitle="Prime"
+            ),
+            BASE: _card(
+                "Synthetic Base", card_type="Base", subtitle="Endor"
+            ),
+            UNIT_ONE: _card("Unit One"),
+        }
+        deck = [
+            _entry("Leader", "Synthetic Leader", "Prime"),
+            _entry("Base", "Synthetic Base", "Endor"),
+            _entry("Unit", "Unit One"),
+        ]
+        code, stdout, stderr = self._run_cli(
+            deck, cards, ["--json", "--quiet"]
+        )
+        expected = {
+            "valid": False,
+            "errors": ["Draw deck must be at least 50 cards (found: 1)"],
+            "warnings": [],
+        }
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, json.dumps(expected, indent=2) + "\n")
+        self.assertEqual(stderr, "")
+
+    def test_cli_verbose_output_and_exit_code(self) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", card_type="Leader", subtitle="Prime"
+            ),
+            BASE: _card(
+                "Synthetic Base", card_type="Base", subtitle="Endor"
+            ),
+            UNIT_ONE: _card("Unit One"),
+        }
+        deck = [
+            _entry("Leader", "Synthetic Leader", "Prime"),
+            _entry("Base", "Synthetic Base", "Endor"),
+            _entry("Unit", "Unit One"),
+        ]
+        code, stdout, stderr = self._run_cli(deck, cards, [])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn(
+            "  Draw deck: 1 cards\n  Sideboard: 0 cards\n", stdout
+        )
+        self.assertIn(
+            "  ❌ ILLEGAL (1 error(s))\n"
+            "     - Draw deck must be at least 50 cards (found: 1)\n",
+            stdout,
+        )
+        self.assertIn("  Leader: Synthetic Leader - Prime (HMW 1)", stdout)
+        self.assertIn("  Base: Synthetic Base - Endor (HMW 1)", stdout)
 
 
 if __name__ == "__main__":

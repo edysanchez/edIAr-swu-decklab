@@ -114,7 +114,9 @@ class LegalityPresenterTest(unittest.TestCase):
         )
         self.unresolved_leader = _unresolved_entry("leader")
 
-    def test_evaluate_detailed_preserves_legacy_names_and_zones(self) -> None:
+    def test_presenter_details_preserve_legacy_names_and_zones(
+        self,
+    ) -> None:
         cards: dict[Identity, CardData] = {
             LEADER: _card(
                 "Synthetic Leader", "Leader", subtitle="Prime"
@@ -141,7 +143,7 @@ class LegalityPresenterTest(unittest.TestCase):
         ).evaluate_with_evidence(deck)
         self.assertFalse(evaluation.verdict["ok"])
         self.assertEqual(
-            build_legality_details(evaluation, repository),
+            build_legality_details(evaluation),
             LegalityDetails(
                 leader_missing=False,
                 base_missing=False,
@@ -200,7 +202,7 @@ class LegalityPresenterTest(unittest.TestCase):
             repository, suspended=(EXTRA_SUSP,)
         ).evaluate_with_evidence(deck)
         verdict = evaluation.verdict
-        details = build_legality_details(evaluation, repository)
+        details = build_legality_details(evaluation)
         self.assertTrue(_check(verdict, "sideboard_zone")["ok"])
         self.assertEqual(
             _check(verdict, "sideboard_zone")["detail"],
@@ -250,7 +252,7 @@ class LegalityPresenterTest(unittest.TestCase):
         evaluation = LegalityPolicy(
             repository, suspended=(LEADER, MISSING_UNIT)
         ).evaluate_with_evidence(deck)
-        details = build_legality_details(evaluation, repository)
+        details = build_legality_details(evaluation)
         self.assertEqual(
             details.copy_limit_issues,
             (CopyLimitDetail("('Ghost Unit', '')", 4),),
@@ -296,7 +298,7 @@ repository = InMemoryCardRepository(cards)
 evaluation = LegalityPolicy(
     repository, suspended=list(cards)
 ).evaluate_with_evidence(deck)
-details = build_legality_details(evaluation, repository)
+details = build_legality_details(evaluation)
 print(",".join(detail.name for detail in details.suspended))
 """
         env = os.environ.copy()

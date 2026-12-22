@@ -5,7 +5,7 @@ import json
 import sys
 import unittest
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -233,11 +233,74 @@ class LegalityPolicyTest(unittest.TestCase):
         self.assertEqual(evidence.leader_slot.expected_type, "Leader")
         self.assertEqual(evidence.leader_slot.counts, (1,))
         self.assertEqual(evidence.leader_slot.keys, frozenset({LEADER}))
+        self.assertTrue(evidence.leader_slot.entries[0].is_leader_or_base)
         self.assertEqual(evidence.base_slot.expected_type, "Base")
         self.assertEqual(evidence.deck_size, 50)
+        self.assertIsNone(evidence.deck_size_failure)
+        self.assertIsNone(evidence.sideboard_size_failure)
         self.assertEqual(evidence.bad_sets, ())
         self.assertFalse(evidence.secondleader)
         self.assertEqual(evidence.suspended, frozenset())
+        self.assertIn(LEADER, dict(evidence.cards))
+        with self.assertRaises(FrozenInstanceError):
+            setattr(evidence, "deck_size", 51)
+
+    def test_evidence_records_unresolved_zone_counts_and_metadata(
+        self,
+    ) -> None:
+        cards: dict[Identity, CardData] = {
+            LEADER: _card(
+                "Synthetic Leader", "Leader", subtitle="Prime"
+            ),
+            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
+            UNIT_ONE: _card("Unit One"),
+            NON_PREMIER: _card(
+                "Non Premier", set_code="SOR", subtitle="Extra"
+            ),
+        }
+        unresolved = _unresolved_entry("main")
+        deck = dm.Deck(
+            "case",
+            [
+                _entry("leader", LEADER, cards[LEADER]),
+                _entry("base", BASE, cards[BASE]),
+                _entry("main", UNIT_ONE, cards[UNIT_ONE], 4),
+                _entry("main", NON_PREMIER, cards[NON_PREMIER], 2),
+                _entry("main", LEADER, cards[LEADER], 1),
+                unresolved,
+                _entry(
+                    "sideboard", NON_PREMIER, cards[NON_PREMIER], 1
+                ),
+            ],
+        )
+        evidence = LegalityPolicy(
+            InMemoryCardRepository(cards), suspended=(UNIT_ONE,)
+        ).evaluate_with_evidence(deck).evidence
+        self.assertEqual(evidence.main_counts[0], (UNIT_ONE, 4))
+        self.assertEqual(
+            dict(evidence.main_counts),
+            {UNIT_ONE: 4, NON_PREMIER: 2, LEADER: 1},
+        )
+        self.assertEqual(
+            evidence.combined_keys, (UNIT_ONE, NON_PREMIER, LEADER)
+        )
+        self.assertEqual(evidence.over_counts, ((UNIT_ONE, 4),))
+        self.assertEqual(evidence.bad_main, (LEADER,))
+        self.assertEqual(evidence.bad_sets, (NON_PREMIER,))
+        self.assertEqual(evidence.deck_size, 7)
+        self.assertEqual(evidence.deck_size_failure, 7)
+        self.assertIsNone(evidence.sideboard_size_failure)
+        last_main = evidence.main_entries[-1]
+        self.assertIsNone(last_main.identity)
+        self.assertFalse(last_main.resolved)
+        self.assertIsNone(last_main.card_type)
+        self.assertIs(last_main.ref, unresolved.ref)
+        metadata = dict(evidence.cards)[NON_PREMIER]
+        self.assertEqual(metadata.name, "Non Premier")
+        self.assertEqual(metadata.subtitle, "Extra")
+        self.assertEqual(metadata.set_code, "SOR")
+        self.assertEqual(evidence.suspended, frozenset({UNIT_ONE}))
+
 
 class ZoneSlotHelpersTest(unittest.TestCase):
     def setUp(self) -> None:

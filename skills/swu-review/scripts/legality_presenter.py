@@ -9,11 +9,13 @@ duplicates and the legacy compatibility projections consumed by
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, TypeAlias
 
-from domain.card_repository import CardData, CardRepository, Identity
+from domain.card_repository import Identity
 from domain.services.legality_policy import (
+    CardMetadata,
     LegalityEvaluation,
     LegalityEvidence,
     SlotEvidence,
+    card_type_matches,
 )
 
 
@@ -83,26 +85,16 @@ class LegalityDetails:
     suspended: tuple[SuspendedDetail, ...]
 
 
-def _legacy_name(card: CardData) -> str:
-    return str(card.get("name", ""))
-
-
-def _legacy_set(card: CardData) -> str:
-    return str(card.get("set", ""))
-
-
-def _copy_limit_name(key: Identity, card_repository: CardRepository) -> str:
-    card = card_repository.get_card(key)
-    if not card:
+def _copy_limit_name(key: Identity, cards: dict[Identity, CardMetadata]) -> str:
+    card = cards.get(key)
+    if card is None:
         return str(key)
-    name = _legacy_name(card)
-    subtitle = card.get("subtitle")
-    return f"{name} - {subtitle}" if subtitle else name
+    return f"{card.name} - {card.subtitle}" if card.subtitle else card.name
 
 
-def _suspended_name(key: Identity, card_repository: CardRepository) -> str:
-    card = card_repository.get_card(key)
-    return _legacy_name(card) if card else str(key)
+def _suspended_name(key: Identity, cards: dict[Identity, CardMetadata]) -> str:
+    card = cards.get(key)
+    return card.name if card is not None else str(key)
 
 
 def _count_issue(counts: Sequence[int]) -> Optional[CountIssue]:
@@ -132,7 +124,9 @@ def _slot_legacy_count_issue(slot: SlotEvidence) -> Optional[CountIssue]:
 def _slot_type_issues(slot: SlotEvidence) -> tuple[WrongSlotType, ...]:
     issues: List[WrongSlotType] = []
     for entry in slot.entries:
-        if entry.resolved and entry.card_type != slot.expected_type:
+        if entry.resolved and not card_type_matches(
+            entry.card_type, slot.expected_type
+        ):
             issues.append(WrongSlotType(found_type=entry.card_type))
     return tuple(issues)
 
@@ -164,7 +158,7 @@ def _entry_details(
         if (
             key in leader_keys
             or key in base_keys
-            or entry.card_type in ("Leader", "Base")
+            or entry.is_leader_or_base
         ):
             sideboard_issues.append(SideboardZoneDetail(key=key))
     return main_unresolved, tuple(sideboard_issues)
@@ -172,14 +166,14 @@ def _entry_details(
 
 def _legacy_copy_details(
     evidence: LegalityEvidence,
-    card_repository: CardRepository,
+    cards: dict[Identity, CardMetadata],
 ) -> tuple[CopyLimitDetail, ...]:
     # Legacy validate_deck excludes every leader/base slot key, whereas the
     # canonical analysis check excludes only the first resolved pair.
     excluded = evidence.leader_slot.keys | evidence.base_slot.keys
     return tuple(
         CopyLimitDetail(
-            name=_copy_limit_name(key, card_repository),
+            name=_copy_limit_name(key, cards),
             count=count,
         )
         for key, count in evidence.over_counts
@@ -189,7 +183,7 @@ def _legacy_copy_details(
 
 def _legacy_non_premier_details(
     evidence: LegalityEvidence,
-    card_repository: CardRepository,
+    cards: dict[Identity, CardMetadata],
 ) -> tuple[NonPremierDetail, ...]:
     bad_set_keys = set(evidence.bad_sets)
     non_premier: List[NonPremierDetail] = []
@@ -200,15 +194,15 @@ def _legacy_non_premier_details(
         for key, _count in counts:
             if key not in bad_set_keys:
                 continue
-            card = card_repository.get_card(key)
-            if not card:
+            card = cards.get(key)
+            if card is None:
                 continue
             non_premier.append(
                 NonPremierDetail(
                     key=key,
                     zone=zone,
-                    name=_legacy_name(card),
-                    set_code=_legacy_set(card),
+                    name=card.name,
+                    set_code=card.set_code,
                 )
             )
     return tuple(non_premier)
@@ -216,7 +210,7 @@ def _legacy_non_premier_details(
 
 def _legacy_suspended_details(
     evidence: LegalityEvidence,
-    card_repository: CardRepository,
+    cards: dict[Identity, CardMetadata],
 ) -> tuple[SuspendedDetail, ...]:
     # Legacy validate_deck covers combined identities plus every leader/base
     # slot key; canonical analysis only adds the first resolved pair. Rebuild
@@ -233,7 +227,7 @@ def _legacy_suspended_details(
     return tuple(
         SuspendedDetail(
             key=key,
-            name=_suspended_name(key, card_repository),
+            name=_suspended_name(key, cards),
         )
         for key in all_identities
         if key in evidence.suspended
@@ -242,13 +236,13 @@ def _legacy_suspended_details(
 
 def build_legality_details(
     evaluation: LegalityEvaluation,
-    card_repository: CardRepository,
 ) -> LegalityDetails:
     evidence = evaluation.evidence
     leader_slot = evidence.leader_slot
     base_slot = evidence.base_slot
     leader_keys = leader_slot.keys
     base_keys = base_slot.keys
+    cards = dict(evidence.cards)
 
     main_unresolved, sideboard_issues = _entry_details(
         evidence, leader_keys, base_keys
@@ -264,17 +258,11 @@ def build_legality_details(
         base_count_issue=_slot_legacy_count_issue(base_slot),
         secondleader=evidence.secondleader,
         main_zone=evidence.bad_main,
-        deck_size_failure=(
-            evidence.deck_size if evidence.deck_size < 50 else None
-        ),
-        sideboard_size_failure=(
-            evidence.sideboard_size
-            if evidence.sideboard_size > 10
-            else None
-        ),
-        copy_limit_issues=_legacy_copy_details(evidence, card_repository),
-        non_premier=_legacy_non_premier_details(evidence, card_repository),
-        suspended=_legacy_suspended_details(evidence, card_repository),
+        deck_size_failure=evidence.deck_size_failure,
+        sideboard_size_failure=evidence.sideboard_size_failure,
+        copy_limit_issues=_legacy_copy_details(evidence, cards),
+        non_premier=_legacy_non_premier_details(evidence, cards),
+        suspended=_legacy_suspended_details(evidence, cards),
     )
 
 
@@ -364,12 +352,9 @@ def _card_errors(details: LegalityDetails) -> List[str]:
     return errors
 
 
-def render_legacy_errors(
-    evaluation: LegalityEvaluation,
-    card_repository: CardRepository,
-) -> List[str]:
+def render_legacy_errors(evaluation: LegalityEvaluation) -> List[str]:
     """Render policy evidence with the legacy ``validate_deck`` diagnostics."""
-    details = build_legality_details(evaluation, card_repository)
+    details = build_legality_details(evaluation)
     return [
         *_leader_base_errors(details),
         *_entry_errors(details),

@@ -10,22 +10,19 @@ JsonValue: TypeAlias = Union[
 JsonDict: TypeAlias = Dict[str, JsonValue]
 
 
-class _BacklogItemRequired(TypedDict):
+class BacklogItem(TypedDict):
     id: str
     title: str
     status: str
     priority: str
     risk: str
-
-
-class BacklogItem(_BacklogItemRequired, total=False):
-    data_touch: bool
-    milestone: str | None
-    scope: str | None
-    acceptance: list[str]
-    oracle: list[str]
-    source: str | None
-    notes: str | None
+    data_touch: NotRequired[bool]
+    milestone: NotRequired[str | None]
+    scope: NotRequired[str | None]
+    acceptance: NotRequired[list[str]]
+    oracle: NotRequired[list[str]]
+    source: NotRequired[str | None]
+    notes: NotRequired[str | None]
 
 
 class BacklogData(TypedDict):

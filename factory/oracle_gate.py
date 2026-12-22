@@ -6,8 +6,9 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import common
 from common import EXIT_ERROR, EXIT_FAIL, EXIT_NOT_RUN, EXIT_PASS
@@ -145,7 +146,7 @@ def cmd_oracle(args: argparse.Namespace) -> int:
 
 def oracle_status(
     cwd: Path,
-    item: dict[str, Any],
+    item: Mapping[str, object],
     requested: bool = True,
     allow_unfrozen: bool = False,
 ) -> dict[str, str]:
@@ -164,7 +165,9 @@ def oracle_status(
     if meta is None:
         return {"status": "error", "detail": "cannot read the oracle cases"}
     available, frozen_by = meta
-    declared = {str(case) for case in item.get("oracle", [])}
+    declared = {
+        str(case) for case in cast(list[object], item.get("oracle", []))
+    }
     missing = sorted(declared - available)
     if missing:
         return {

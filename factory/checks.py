@@ -8,8 +8,8 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
 
 import quality
 from common import (
@@ -32,7 +32,7 @@ def module_available(name: str) -> bool:
 
 def run_check(
     name: str, cmd: list[str], cwd: Path, timeout: int = 300
-) -> dict[str, Any]:
+) -> dict[str, str]:
     try:
         proc = run(cmd, cwd=cwd, timeout=timeout)
     except FileNotFoundError:
@@ -61,7 +61,7 @@ def run_check(
     }
 
 
-def check_data_guard(cwd: Path) -> dict[str, Any]:
+def check_data_guard(cwd: Path) -> dict[str, str]:
     proc = run(["git", "ls-files", "data", "skills/data"], cwd=cwd)
     if proc.returncode != 0:
         return {
@@ -99,7 +99,7 @@ def fenced_block(text: str) -> list[str]:
     return [f"{fence}text", text, fence]
 
 
-def check_links(cwd: Path) -> dict[str, Any]:
+def check_links(cwd: Path) -> dict[str, str]:
     proc = run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
         cwd=cwd,
@@ -141,7 +141,7 @@ def check_links(cwd: Path) -> dict[str, Any]:
     }
 
 
-def collect_checks(cwd: Path) -> list[dict[str, Any]]:
+def collect_checks(cwd: Path) -> list[dict[str, str]]:
     try:
         config = load_config(cwd)
     except ConfigError as exc:
@@ -153,7 +153,7 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
                 "output": "",
             }
         ]
-    checks: list[dict[str, Any]] = []
+    checks: list[dict[str, str]] = []
     if config.product.tests:
         checks.append(
             run_check(
@@ -271,7 +271,7 @@ def collect_checks(cwd: Path) -> list[dict[str, Any]]:
 
 
 def gate_result(
-    checks: list[dict[str, Any]], allow_skip: bool = False
+    checks: Sequence[Mapping[str, object]], allow_skip: bool = False
 ) -> tuple[int, str]:
     if not checks:
         return EXIT_NOT_RUN, "NOT RUN"
@@ -294,7 +294,9 @@ def strictest_gate(*codes: int) -> int:
     return max(codes, key=lambda code: _GATE_SEVERITY.get(code, 3))
 
 
-def gate_counts(checks: list[dict[str, Any]]) -> tuple[int, int, int, int]:
+def gate_counts(
+    checks: Sequence[Mapping[str, object]]
+) -> tuple[int, int, int, int]:
     statuses = [str(check.get("status", "")) for check in checks]
     passed = statuses.count("PASS")
     failed = statuses.count("FAIL")
@@ -302,7 +304,9 @@ def gate_counts(checks: list[dict[str, Any]]) -> tuple[int, int, int, int]:
     return (passed, failed, skipped, len(statuses) - passed - failed - skipped)
 
 
-def gate_summary(checks: list[dict[str, Any]], allow_skip: bool = False) -> str:
+def gate_summary(
+    checks: Sequence[Mapping[str, object]], allow_skip: bool = False
+) -> str:
     code, label = gate_result(checks, allow_skip)
     passed, failed, skipped, errors = gate_counts(checks)
     return (
@@ -311,10 +315,16 @@ def gate_summary(checks: list[dict[str, Any]], allow_skip: bool = False) -> str:
     )
 
 
-def print_checks(checks: list[dict[str, Any]], show_output: bool = False) -> None:
+def print_checks(
+    checks: Sequence[Mapping[str, object]], show_output: bool = False
+) -> None:
     print(f"{'CHECK':<18} {'STATUS':<6} DETAIL")
     for check in checks:
-        print(f"{check['name']:<18} {check['status']:<6} {check['detail']}")
+        print(
+            f"{format(check['name'], '<18')} "
+            f"{format(check['status'], '<6')} "
+            f"{check['detail']}"
+        )
         if show_output and check["status"] == "FAIL" and check["output"]:
             print()
             print(check["output"])

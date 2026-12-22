@@ -8,11 +8,13 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any, Iterator, cast
+from typing import cast
 
 import common
 from common import GATES, ID_RE, MILESTONES, PRIORITIES, RISKS, STATUSES, FactoryError
+from factory_types import BacklogData, BacklogItem
 
 
 def backlog_path() -> Path:
@@ -42,10 +44,10 @@ def metrics_path() -> Path:
     return Path(env).expanduser() if env else common.FACTORY_DIR / "metrics.log"
 
 
-def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
+def validate_backlog(data: object, name: str = "backlog") -> BacklogData:
     if not isinstance(data, dict):
         raise FactoryError(f"{name}: top-level object required")
-    payload = cast(dict[str, Any], data)
+    payload = cast(dict[str, object], data)
     items = payload.get("items")
     if not isinstance(items, list):
         raise FactoryError(f"{name}: 'items' must be a list")
@@ -53,10 +55,10 @@ def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
     if isinstance(wip_limit, bool) or not isinstance(wip_limit, int) or wip_limit < 1:
         raise FactoryError(f"{name}: wip_limit must be an integer >= 1")
     seen: dict[str, str] = {}
-    for index, raw_item in enumerate(items):
+    for index, raw_item in enumerate(cast(list[object], items)):
         if not isinstance(raw_item, dict):
             raise FactoryError(f"{name}: item {index} must be an object")
-        item = cast(dict[str, Any], raw_item)
+        item = cast(dict[str, object], raw_item)
         item_id = item.get("id")
         if not isinstance(item_id, str) or not ID_RE.fullmatch(item_id):
             raise FactoryError(f"{name}: invalid id at item {index}: {item_id!r}")
@@ -64,7 +66,8 @@ def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
         if key in seen:
             raise FactoryError(f"{name}: duplicate id {item_id!r} (also {seen[key]})")
         seen[key] = item_id
-        if not isinstance(item.get("title"), str) or not item["title"].strip():
+        title = item.get("title")
+        if not isinstance(title, str) or not title.strip():
             raise FactoryError(f"{name}: {item_id} needs a non-empty title")
         if item.get("status") not in STATUSES:
             raise FactoryError(
@@ -87,19 +90,23 @@ def validate_backlog(data: object, name: str = "backlog") -> dict[str, Any]:
         for field in ("acceptance", "oracle"):
             value = item.get(field, [])
             if not isinstance(value, list) or not all(
-                isinstance(entry, str) for entry in value
+                isinstance(entry, str) for entry in cast(list[object], value)
             ):
                 raise FactoryError(f"{name}: {item_id} {field} must be a list of strings")
         for field in ("scope", "source", "notes"):
             value = item.get(field)
             if value is not None and not isinstance(value, str):
                 raise FactoryError(f"{name}: {item_id} {field} must be a string")
-    return payload
+    return cast(BacklogData, payload)
 
 
-def backlog_warnings(data: dict[str, Any]) -> list[str]:
+def _backlog_items(data: Mapping[str, object]) -> list[BacklogItem]:
+    return cast(list[BacklogItem], data["items"])
+
+
+def backlog_warnings(data: Mapping[str, object]) -> list[str]:
     warnings = []
-    for item in data["items"]:
+    for item in _backlog_items(data):
         if (
             item.get("risk") == "T3"
             and item.get("status") == "ready"
@@ -109,12 +116,12 @@ def backlog_warnings(data: dict[str, Any]) -> list[str]:
     return warnings
 
 
-def load_backlog() -> dict[str, Any]:
+def load_backlog() -> BacklogData:
     path = backlog_path()
     if not path.exists():
         raise FactoryError(f"backlog not found: {path}")
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise FactoryError(f"{path}: cannot read backlog: {exc}") from exc
     data = validate_backlog(raw, path.name)
@@ -123,7 +130,7 @@ def load_backlog() -> dict[str, Any]:
     return data
 
 
-def save_backlog(data: dict[str, Any]) -> None:
+def save_backlog(data: BacklogData) -> None:
     path = backlog_path()
     target = backlog_target()
     tmp: Path | None = None
@@ -164,27 +171,27 @@ def save_backlog(data: dict[str, Any]) -> None:
         raise FactoryError(f"{path}: cannot save backlog: {exc}") from exc
 
 
-def find_item(data: dict[str, Any], item_id: str) -> dict[str, Any]:
-    items = data["items"]
+def find_item(data: Mapping[str, object], item_id: str) -> BacklogItem:
+    items = _backlog_items(data)
     for item in items:
         if item["id"] == item_id:
-            return cast(dict[str, Any], item)
+            return item
     lowered = item_id.lower()
     for item in items:
         if item["id"].lower() == lowered:
-            return cast(dict[str, Any], item)
+            return item
     raise FactoryError(f"unknown item: {item_id}")
 
 
-def wip_items(data: dict[str, Any]) -> list[dict[str, Any]]:
+def wip_items(data: Mapping[str, object]) -> list[BacklogItem]:
     return [
         item
-        for item in data["items"]
+        for item in _backlog_items(data)
         if item.get("status") in {"doing", "review"}
     ]
 
 
-def process_label(item: dict[str, Any]) -> str:
+def process_label(item: Mapping[str, object]) -> str:
     risk = str(item.get("risk", ""))
     label = str(GATES.get(risk, {}).get("label", "unknown"))
     text = f"{label} ({risk})"
@@ -193,18 +200,24 @@ def process_label(item: dict[str, Any]) -> str:
     return text
 
 
-def milestone_label(item: dict[str, Any]) -> str:
+def milestone_label(item: Mapping[str, object]) -> str:
     milestone = item.get("milestone")
-    return MILESTONES.get(milestone, "—") if milestone else "—"
+    if not milestone:
+        return "—"
+    return MILESTONES.get(cast(str, milestone), "—")
 
 
-def render_list(data: dict[str, Any], show_all: bool = False) -> str:
-    items = data["items"]
+def _priority_rank(item: BacklogItem) -> int:
+    return PRIORITIES.get(item.get("priority"), 99)
+
+
+def render_list(data: Mapping[str, object], show_all: bool = False) -> str:
+    items = _backlog_items(data)
     if not show_all:
         items = [item for item in items if item.get("status") == "ready"]
     ordered = sorted(
         items,
-        key=lambda item: (PRIORITIES.get(item.get("priority"), 99), item["id"]),
+        key=lambda item: (_priority_rank(item), item["id"]),
     )
     headers = ["ID", "STATUS", "PRIORITY", "PROCESS", "MILESTONE", "TITLE"]
     rows = [
@@ -238,7 +251,7 @@ def render_list(data: dict[str, Any], show_all: bool = False) -> str:
     return "\n".join(lines)
 
 
-def render_item(item: dict[str, Any]) -> str:
+def render_item(item: Mapping[str, object]) -> str:
     lines = [
         f"## {item['id']} — {item['title']}",
         "",
@@ -259,9 +272,10 @@ def render_item(item: dict[str, Any]) -> str:
         "### Acceptance",
         "",
     ]
-    for entry in item.get("acceptance", []):
+    acceptance = cast(list[object], item.get("acceptance", []))
+    for entry in acceptance:
         lines.append(f"- [ ] {entry}")
-    oracle = item.get("oracle", [])
+    oracle = cast(list[object], item.get("oracle", []))
     if oracle:
         lines += ["", "### Oracle cases", ""]
         lines += [f"- `{case}`" for case in oracle]

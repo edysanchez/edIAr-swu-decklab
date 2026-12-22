@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 import common
 from common import FactoryError
@@ -39,7 +39,7 @@ def resolve_worktree(value: str | None) -> Path:
     return Path(value).expanduser().resolve() if value else common.ROOT
 
 
-def packet_worktree(item: dict[str, Any], value: str | None) -> Path:
+def packet_worktree(item: Mapping[str, object], value: str | None) -> Path:
     """Resolve the tree the packet takes evidence from.
 
     Without --worktree, use the factory-owned worktree for the item. Never fall

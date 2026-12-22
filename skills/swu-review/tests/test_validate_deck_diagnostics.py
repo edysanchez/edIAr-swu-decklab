@@ -18,11 +18,6 @@ import constants as C  # noqa: E402
 import swu_cards  # noqa: E402
 import validate_deck  # noqa: E402
 from domain.card_repository import CardData, Identity  # noqa: E402
-from domain.services.legality_policy import (  # noqa: E402
-    LegalityDetails,
-    LegalityEvaluation,
-    LegalityVerdict,
-)
 from json_types import JsonDict  # noqa: E402
 
 LEADER: Identity = ("Synthetic Leader", "Prime")
@@ -319,43 +314,9 @@ class ValidateDeckDiagnosticsTest(unittest.TestCase):
                 )
 
     def test_valid_follows_rendered_legacy_errors(self) -> None:
-        verdict: LegalityVerdict = {
-            "ok": False,
-            "errors": ["canonical only"],
-            "warnings": [],
-            "checks": [],
-        }
-        details = LegalityDetails(
-            leader_missing=False,
-            base_missing=False,
-            leader_type_errors=(),
-            base_type_errors=(),
-            main_unresolved=(),
-            sideboard_issues=(),
-            leader_count_issue=None,
-            base_count_issue=None,
-            secondleader=False,
-            main_zone=(),
-            deck_size_failure=None,
-            sideboard_size_failure=None,
-            copy_limit_issues=(),
-            non_premier=(),
-            suspended=(),
-        )
-        evaluation = LegalityEvaluation(verdict=verdict, details=details)
-
-        class FakePolicy:
-            def __init__(self, *args: object, **kwargs: object) -> None:
-                pass
-
-            def evaluate_detailed(
-                self, deck: object
-            ) -> LegalityEvaluation:
-                return evaluation
-
         cards = {UNIT_ONE: _card("Unit One")}
         with mock.patch.object(
-            validate_deck, "LegalityPolicy", FakePolicy
+            validate_deck, "render_legacy_errors", return_value=[]
         ):
             valid, errors = _validate(
                 [_entry("Unit", "Unit One")], cards

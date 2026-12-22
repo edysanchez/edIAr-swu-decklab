@@ -2,8 +2,6 @@
 """Unit tests for the shared Premier LegalityPolicy domain service."""
 
 import json
-import os
-import subprocess
 import sys
 import unittest
 from collections.abc import Sequence
@@ -22,21 +20,11 @@ from domain.card_repository import CardData, Identity  # noqa: E402
 from domain.services.legality_policy import (  # noqa: E402
     _BASE_RULE,
     _LEADER_RULE,
-    CopyLimitDetail,
-    CountIssue,
     LegalityCheck,
-    LegalityDetails,
     LegalityPolicy,
     LegalityVerdict,
-    NonPremierDetail,
-    SideboardZoneDetail,
-    SuspendedDetail,
-    WrongSlotType,
     _slot_check,
-    _slot_legacy_count_issue,
-    _slot_legacy_missing,
     _slot_type_check,
-    _slot_type_issues,
     _SlotRule,
     _ZoneSlot,
 )
@@ -113,6 +101,7 @@ def _policy(
 
 def _check(verdict: LegalityVerdict, check_id: str) -> LegalityCheck:
     return next(check for check in verdict["checks"] if check["id"] == check_id)
+
 
 
 def _unresolved_entry(zone: str, count: int = 1) -> dm.DeckEntry:
@@ -234,205 +223,21 @@ class LegalityPolicyTest(unittest.TestCase):
             verdict["errors"], ["Leader slot does not contain a Leader"]
         )
 
-    def test_evaluate_detailed_preserves_legacy_names_and_zones(self) -> None:
-        cards: dict[Identity, CardData] = {
-            LEADER: _card(
-                "Synthetic Leader", "Leader", subtitle="Prime"
-            ),
-            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
-            UNIT_SUB: _card("Unit Card", subtitle="Engine"),
-            NON_PREMIER: _card(
-                "Non Premier", set_code="SOR", subtitle="Extra"
-            ),
-        }
-        deck = dm.Deck(
-            "case",
-            [
-                _entry("leader", LEADER, cards[LEADER]),
-                _entry("base", BASE, cards[BASE]),
-                _entry("main", UNIT_SUB, cards[UNIT_SUB], 4),
-                _entry("main", NON_PREMIER, cards[NON_PREMIER], 2),
-                _entry("sideboard", NON_PREMIER, cards[NON_PREMIER], 1),
-            ],
-        )
-        evaluation = _policy(
-            cards, suspended=(LEADER, UNIT_SUB)
-        ).evaluate_detailed(deck)
-        self.assertFalse(evaluation.verdict["ok"])
-        self.assertEqual(
-            evaluation.details,
-            LegalityDetails(
-                leader_missing=False,
-                base_missing=False,
-                leader_type_errors=(),
-                base_type_errors=(),
-                main_unresolved=(),
-                sideboard_issues=(),
-                leader_count_issue=None,
-                base_count_issue=None,
-                secondleader=False,
-                main_zone=(),
-                deck_size_failure=6,
-                sideboard_size_failure=None,
-                copy_limit_issues=(
-                    CopyLimitDetail("Unit Card - Engine", 4),
-                ),
-                non_premier=(
-                    NonPremierDetail(
-                        NON_PREMIER, "main", "Non Premier", "SOR"
-                    ),
-                    NonPremierDetail(
-                        NON_PREMIER, "sideboard", "Non Premier", "SOR"
-                    ),
-                ),
-                suspended=(
-                    SuspendedDetail(UNIT_SUB, "Unit Card"),
-                    SuspendedDetail(LEADER, "Synthetic Leader"),
-                ),
-            ),
-        )
-
-    def test_canonical_and_legacy_rules_keep_documented_differences(
-        self,
-    ) -> None:
-        cards: dict[Identity, CardData] = {
-            LEADER: _card(
-                "Synthetic Leader", "Leader", subtitle="Prime"
-            ),
-            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
-            EXTRA_COPY: _card("Extra Copy"),
-            EXTRA_SUSP: _card("Extra Susp"),
-        }
-        deck = dm.Deck(
-            "case",
-            [
-                _entry("leader", LEADER, cards[LEADER]),
-                _entry("leader", EXTRA_COPY, cards[EXTRA_COPY]),
-                _entry("base", BASE, cards[BASE]),
-                _entry("base", EXTRA_SUSP, cards[EXTRA_SUSP]),
-                _entry("main", EXTRA_COPY, cards[EXTRA_COPY], 4),
-                _entry("sideboard", EXTRA_COPY, cards[EXTRA_COPY], 1),
-            ],
-        )
-        evaluation = _policy(
-            cards, suspended=(EXTRA_SUSP,)
-        ).evaluate_detailed(deck)
-        verdict = evaluation.verdict
-        details = evaluation.details
-        self.assertTrue(_check(verdict, "sideboard_zone")["ok"])
-        self.assertEqual(
-            _check(verdict, "sideboard_zone")["detail"],
-            "Sideboard contains no leader or base",
-        )
-        self.assertEqual(
-            details.sideboard_issues,
-            (SideboardZoneDetail(key=EXTRA_COPY),),
-        )
-        self.assertEqual(
-            _check(verdict, "copy_limit")["detail"],
-            "Extra Copy has 5 copies (max 3)",
-        )
-        self.assertEqual(details.copy_limit_issues, ())
-        self.assertEqual(
-            _check(verdict, "suspended")["detail"], "No suspended cards"
-        )
-        self.assertEqual(
-            details.suspended,
-            (SuspendedDetail(EXTRA_SUSP, "Extra Susp"),),
-        )
-
-    def test_legacy_details_fall_back_to_key_string_for_missing_cards(
-        self,
-    ) -> None:
-        cards: dict[Identity, CardData] = {
-            BASE: _card("Synthetic Base", "Base", subtitle="Endor"),
-        }
-        deck = dm.Deck(
-            "case",
-            [
-                _entry(
-                    "leader",
-                    LEADER,
-                    _card("Synthetic Leader", "Leader", subtitle="Prime"),
-                ),
-                _entry("base", BASE, cards[BASE]),
-                _entry(
-                    "main",
-                    MISSING_UNIT,
-                    _card("Ghost Unit"),
-                    4,
-                ),
-            ],
-        )
-        details = _policy(
-            cards, suspended=(LEADER, MISSING_UNIT)
-        ).evaluate_detailed(deck).details
-        self.assertEqual(
-            details.copy_limit_issues,
-            (CopyLimitDetail("('Ghost Unit', '')", 4),),
-        )
-        self.assertEqual(details.non_premier, ())
-        self.assertEqual(
-            details.suspended,
-            (
-                SuspendedDetail(MISSING_UNIT, "('Ghost Unit', '')"),
-                SuspendedDetail(LEADER, "('Synthetic Leader', 'Prime')"),
-            ),
-        )
-
-    def test_multiple_suspended_slot_keys_follow_legacy_set_order(
-        self,
-    ) -> None:
-        script = """
-import deck_model as dm
-from card_resolver import Resolved
-from domain.services.legality_policy import LegalityPolicy
-from infrastructure.in_memory_card_repository import InMemoryCardRepository
-
-cards = {}
-entries = []
-for i in range(14):
-    key = (f"Card {i}", "")
-    typ = "Leader" if i < 7 else "Base"
-    card = {"name": key[0], "subtitle": "", "set": "HMW", "type": typ}
-    cards[key] = card
-    zone = "leader" if typ == "Leader" else "base"
-    entries.append(
-        dm.DeckEntry(
-            zone,
-            {"name": key[0], "subtitle": "", "count": 1},
-            1,
-            typ,
-            Resolved(key, card, "key"),
-        )
-    )
-deck = dm.Deck("case", entries)
-evaluation = LegalityPolicy(
-    InMemoryCardRepository(cards), suspended=list(cards)
-).evaluate_detailed(deck)
-print(",".join(detail.name for detail in evaluation.details.suspended))
-"""
-        env = os.environ.copy()
-        env["PYTHONHASHSEED"] = "0"
-        existing_path = env.get("PYTHONPATH")
-        paths = [str(SKILL_DIR), str(SCRIPTS_DIR)]
-        if existing_path:
-            paths.append(existing_path)
-        env["PYTHONPATH"] = os.pathsep.join(paths)
-        result = subprocess.run(
-            [sys.executable, "-c", script],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        self.assertEqual(
-            result.stdout.strip(),
-            "Card 8,Card 5,Card 3,Card 10,Card 11,Card 2,"
-            "Card 9,Card 13,Card 1,Card 0,Card 6,Card 7,"
-            "Card 12,Card 4",
-        )
-
+    def test_evaluate_with_evidence_returns_neutral_facts(self) -> None:
+        deck, cards = _legal_deck()
+        repository = InMemoryCardRepository(cards)
+        evaluation = LegalityPolicy(repository).evaluate_with_evidence(deck)
+        evidence = evaluation.evidence
+        self.assertTrue(evaluation.verdict["ok"])
+        self.assertEqual(evidence.leader_slot.zone, "leader")
+        self.assertEqual(evidence.leader_slot.expected_type, "Leader")
+        self.assertEqual(evidence.leader_slot.counts, (1,))
+        self.assertEqual(evidence.leader_slot.keys, frozenset({LEADER}))
+        self.assertEqual(evidence.base_slot.expected_type, "Base")
+        self.assertEqual(evidence.deck_size, 50)
+        self.assertEqual(evidence.bad_sets, ())
+        self.assertFalse(evidence.secondleader)
+        self.assertEqual(evidence.suspended, frozenset())
 
 class ZoneSlotHelpersTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -582,81 +387,6 @@ class ZoneSlotHelpersTest(unittest.TestCase):
             with self.subTest(name):
                 slot = _ZoneSlot.from_entries(rule, entries)
                 self.assertEqual(_slot_type_check(slot), expected)
-
-    def test_slot_legacy_missing_and_count_issue(self) -> None:
-        empty = _ZoneSlot.from_entries(_LEADER_RULE, [])
-        unresolved = _ZoneSlot.from_entries(
-            _LEADER_RULE, [self.unresolved_leader]
-        )
-        valid = _ZoneSlot.from_entries(
-            _LEADER_RULE, [self.leader_entry]
-        )
-        self.assertTrue(_slot_legacy_missing(empty))
-        self.assertTrue(_slot_legacy_missing(unresolved))
-        self.assertFalse(_slot_legacy_missing(valid))
-        self.assertEqual(
-            _slot_legacy_count_issue(empty),
-            CountIssue(total=0, entries=0),
-        )
-        self.assertIsNone(_slot_legacy_count_issue(valid))
-        self.assertEqual(
-            _slot_legacy_count_issue(
-                _ZoneSlot.from_entries(
-                    _LEADER_RULE,
-                    [
-                        _entry(
-                            "leader", LEADER, self.leader_card, count=2
-                        )
-                    ],
-                )
-            ),
-            CountIssue(total=2, entries=1),
-        )
-        self.assertEqual(
-            _slot_legacy_count_issue(
-                _ZoneSlot.from_entries(
-                    _LEADER_RULE,
-                    [
-                        self.leader_entry,
-                        _entry(
-                            "leader", LEADER, self.leader_card, count=2
-                        ),
-                    ],
-                )
-            ),
-            CountIssue(total=3, entries=2),
-        )
-        self.assertEqual(
-            _slot_legacy_count_issue(
-                _ZoneSlot.from_entries(
-                    _BASE_RULE,
-                    [
-                        _entry(
-                            "base", BASE, self.base_card, count=2
-                        )
-                    ],
-                )
-            ),
-            CountIssue(total=2, entries=1),
-        )
-
-    def test_slot_type_issues(self) -> None:
-        slot = _ZoneSlot.from_entries(
-            _LEADER_RULE,
-            [self.wrong_leader_entry, self.unresolved_leader],
-        )
-        self.assertEqual(
-            _slot_type_issues(slot),
-            (WrongSlotType(found_type="Unit"),),
-        )
-        base_slot = _ZoneSlot.from_entries(
-            _BASE_RULE,
-            [_entry("base", UNIT_ONE, self.unit_card)],
-        )
-        self.assertEqual(
-            _slot_type_issues(base_slot),
-            (WrongSlotType(found_type="Unit"),),
-        )
 
     def test_zone_slot_from_entries_snapshot(self) -> None:
         slot = _ZoneSlot.from_entries(

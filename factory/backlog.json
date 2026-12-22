@@ -214,6 +214,27 @@
       "notes": "Mechanical T1 cleanup before legality-policy. The existing advisory ratchet with import_sorting 0 stays as a second guard while I moves into blocking Ruff lint. Keep complexity cleanup (40 findings) deferred until after legality-policy and typing-factory-explicit-any; do not mix unrelated Ruff rules or add noqa suppressions."
     },
     {
+      "id": "legality-presenter",
+      "title": "Move legality presentation and legacy diagnostics out of the domain",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T2",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Refactor legality diagnostics so domain/services/legality_policy.py returns canonical verdict plus neutral immutable evaluation facts, while a script-layer presenter (for example scripts/legality_presenter.py) owns LegalityDetails/DTOs, display names/fallbacks, ordering/duplicates and explicit legacy compatibility projections consumed by validate_deck.py. Preserve existing canonical analysis strings in the domain for now. No rule, message, ordering, validity or output change.",
+      "acceptance": [
+        "domain/services/legality_policy.py exposes canonical verdict and neutral evidence/facts without legacy text templates or display-name formatting",
+        "script-layer presenter owns diagnostic DTOs, card name/fallback rendering and legacy compatibility projections; validate_deck consumes it and compatibility imports are preserved or deliberately migrated",
+        "validate_deck stdout/stderr/JSON errors, ordering, duplicates, validity and exit codes are byte-identical on crafted edge decks (unresolved refs, mutable ref repr, count 0/-1, duplicate slots/sideboard entries, missing repo cards, hash-seed suspended order)",
+        "analysis.json golden/schema output and canonical check details/order are unchanged",
+        "legality rules and compatibility predicates are not duplicated or drifted; typed *Detail semantics are preserved",
+        "tests separate domain facts from CLI rendering; full product/factory suites, factory check 9/9 and frozen oracle 4/4 pass"
+      ],
+      "oracle": [],
+      "source": "council + Superpowers analysis of legality presentation separation, 2026-12-22; legality-policy follow-up",
+      "notes": "T2 proposal (council + differential tests) because this is a behavior-preserving engine/presentation refactor with hidden compatibility risk; human confirms tier and priority by intake approval. Do not fold into merged PR #63. Stages: lock golden/differential parity; extract formatter/DTO presenter with wrapper; replace LegalityDetails with neutral evidence; cleanup imports/tests. Keep analysis.json canonical strings in domain for now; do not delete the legacy CLI diagnostics contract or change messages/order/rules in this item."
+    },
+    {
       "id": "council-quick-review",
       "title": "Evaluate a quick council review for code changes",
       "status": "ready",

@@ -11,12 +11,12 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 import backlog
 import common
 import gitutil
 from common import EXIT_FAIL, EXIT_PASS, FactoryError
+from factory_types import BacklogData
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -38,7 +38,7 @@ def cmd_show(args: argparse.Namespace) -> int:
 def rollback_new(
     worktree: Path,
     branch: str,
-    original: dict[str, Any],
+    original: BacklogData,
     data_link_created: bool,
     worktree_created: bool,
     branch_created: bool,

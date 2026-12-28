@@ -28,6 +28,7 @@ import worktree  # noqa: E402
 import factory  # noqa: E402
 
 if TYPE_CHECKING:
+    from factory_types import BacklogData
     from json_types import JsonDict
 
 EXAMPLE_BACKLOG = FACTORY_DIR / "backlog.example.json"
@@ -1172,7 +1173,7 @@ class NewTransactionTests(unittest.TestCase):
         real_save = backlog.save_backlog
         calls = 0
 
-        def save_then_fail(data: JsonDict) -> None:
+        def save_then_fail(data: BacklogData) -> None:
             nonlocal calls
             real_save(data)
             calls += 1
@@ -1724,6 +1725,21 @@ class BacklogValidationTests(unittest.TestCase):
     def test_validate_accepts_a_valid_item(self) -> None:
         data = make_backlog(make_item("valid-item"))
         self.assertEqual(backlog.validate_backlog(data), data)
+
+    def test_validate_accepts_null_optional_strings(self) -> None:
+        data = make_backlog(
+            make_item(
+                "null-optional",
+                scope=None,
+                source=None,
+                notes=None,
+            )
+        )
+        validated = backlog.validate_backlog(data)
+        item = validated["items"][0]
+        self.assertIsNone(item.get("scope"))
+        self.assertIsNone(item.get("source"))
+        self.assertIsNone(item.get("notes"))
 
 
 class MarkdownTests(unittest.TestCase):

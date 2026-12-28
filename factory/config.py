@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 CONFIG_NAME = ".factory.toml"
 PRODUCT_KEYS = {"tests", "scripts"}
@@ -35,7 +36,7 @@ class FactoryConfig:
     source: Path | None = None
 
 
-def _product_path(product: dict[str, Any], key: str, path: Path) -> str | None:
+def _product_path(product: Mapping[str, object], key: str, path: Path) -> str | None:
     value = product.get(key)
     if value is None:
         return None
@@ -44,38 +45,43 @@ def _product_path(product: dict[str, Any], key: str, path: Path) -> str | None:
     return value.strip()
 
 
-def _quality_config(payload: dict[str, Any], path: Path) -> QualityConfig:
+def _quality_config(payload: Mapping[str, object], path: Path) -> QualityConfig:
     raw = payload.get("quality")
     if raw is None:
         return QualityConfig()
     if not isinstance(raw, dict):
         raise ConfigError(f"{path}: 'quality' must be a table")
-    quality = cast(dict[str, Any], raw)
+    quality = cast(dict[str, object], raw)
     unknown = set(quality) - QUALITY_KEYS
     if unknown:
         raise ConfigError(
             f"{path}: unknown quality keys: {', '.join(sorted(unknown))}"
         )
     command = quality.get("advisory_command")
-    if command is not None and (
-        not isinstance(command, list)
-        or not command
-        or not all(isinstance(part, str) and part.strip() for part in command)
-    ):
-        raise ConfigError(
-            f"{path}: quality.advisory_command must be a non-empty list of strings"
+    command_value: tuple[str, ...] | None = None
+    if command is not None:
+        if not isinstance(command, list):
+            raise ConfigError(
+                f"{path}: quality.advisory_command must be a non-empty list of strings"
+            )
+        parts = cast(list[object], command)
+        if not parts or not all(
+            isinstance(part, str) and part.strip() for part in parts
+        ):
+            raise ConfigError(
+                f"{path}: quality.advisory_command must be a non-empty list of strings"
+            )
+        command_value = tuple(
+            part.strip() for part in cast(list[str], parts)
         )
     baseline = quality.get("baseline")
-    if baseline is not None and (
-        not isinstance(baseline, str) or not baseline.strip()
-    ):
-        raise ConfigError(
-            f"{path}: quality.baseline must be a non-empty string"
-        )
-    command_value = (
-        tuple(part.strip() for part in command) if command is not None else None
-    )
-    baseline_value = baseline.strip() if baseline is not None else None
+    baseline_value: str | None = None
+    if baseline is not None:
+        if not isinstance(baseline, str) or not baseline.strip():
+            raise ConfigError(
+                f"{path}: quality.baseline must be a non-empty string"
+            )
+        baseline_value = baseline.strip()
     if (command_value is None) != (baseline_value is None):
         raise ConfigError(
             f"{path}: quality requires both advisory_command and baseline"
@@ -91,8 +97,9 @@ def load_config(root: Path) -> FactoryConfig:
     if not path.is_file():
         return FactoryConfig(product=ProductConfig())
     try:
-        payload: dict[str, Any] = tomllib.loads(
-            path.read_text(encoding="utf-8")
+        payload = cast(
+            dict[str, object],
+            tomllib.loads(path.read_text(encoding="utf-8")),
         )
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"{path}: cannot read config: {exc}") from exc
@@ -101,7 +108,7 @@ def load_config(root: Path) -> FactoryConfig:
     product = payload["product"]
     if not isinstance(product, dict):
         raise ConfigError(f"{path}: 'product' must be a table")
-    product_table = cast(dict[str, Any], product)
+    product_table = cast(dict[str, object], product)
     unknown = set(product_table) - PRODUCT_KEYS
     if unknown:
         raise ConfigError(

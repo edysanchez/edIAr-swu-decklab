@@ -14,87 +14,158 @@ import json
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
+
+from factory_types import JsonDict, JsonValue, OracleResult
 
 DEFAULT_CASES = Path(__file__).resolve().parent / "oracle_cases" / "legality.json"
 EXPECTED_KEYS = {"validate.valid", "analyze.legality.ok"}
 
 
-def _entry_type(entry: dict[str, Any]) -> str:
-    card = entry.get("card", {})
+def _json_object(value: JsonValue) -> JsonDict:
+    if isinstance(value, dict):
+        return value
+    raise AttributeError(
+        f"'{type(value).__name__}' object has no attribute 'get'"
+    )
+
+
+def _json_list(value: JsonValue) -> list[JsonValue]:
+    if isinstance(value, list):
+        return value
+    raise AttributeError(
+        f"'{type(value).__name__}' object has no attribute 'append'"
+    )
+
+
+def _iterable(value: JsonValue) -> Iterable[JsonValue]:
+    if isinstance(value, Iterable):
+        return value
+    raise TypeError(f"'{type(value).__name__}' object is not iterable")
+
+
+def _contains_main_deck(deck: JsonValue) -> bool:
+    if isinstance(deck, dict):
+        return "mainDeck" in deck
+    if isinstance(deck, list):
+        return any(item == "mainDeck" for item in deck)
+    if isinstance(deck, str):
+        return "mainDeck" in deck
+    raise TypeError(
+        f"argument of type '{type(deck).__name__}' is not iterable"
+    )
+
+
+def _set_deck_value(deck: JsonValue, key: str, value: JsonValue) -> JsonDict:
+    if isinstance(deck, dict):
+        deck[key] = value
+        return deck
+    if isinstance(deck, list):
+        raise TypeError("list indices must be integers or slices, not str")
+    raise TypeError(
+        f"'{type(deck).__name__}' object does not support item assignment"
+    )
+
+
+def _entry_type(entry: Mapping[str, JsonValue]) -> str:
+    card = _json_object(entry.get("card", {}))
     type_info = card.get("type", {})
     if isinstance(type_info, dict):
         return str(type_info.get("name", ""))
     return str(type_info)
 
 
-def _find_entry(deck: dict[str, Any], type_name: str) -> dict[str, Any]:
-    for entry in deck.get("mainDeck", []):
+def _find_entry(deck: JsonValue, type_name: str) -> JsonDict:
+    for raw_entry in _iterable(_json_object(deck).get("mainDeck", [])):
+        entry = _json_object(raw_entry)
         if _entry_type(entry) == type_name:
-            return cast(dict[str, Any], entry)
+            return entry
     raise ValueError(f"fixture has no {type_name} entry")
 
 
-def apply_mutation(deck: dict[str, Any], mutation: dict[str, Any]) -> dict[str, Any]:
+def _entry_count(value: JsonValue) -> int:
+    if isinstance(value, (int, float, str)):
+        return int(value)
+    raise TypeError(
+        "int() argument must be a string, a bytes-like object or a real number, "
+        f"not '{type(value).__name__}'"
+    )
+
+
+def apply_mutation(deck: JsonValue, mutation: Mapping[str, JsonValue]) -> JsonDict:
     kind = mutation["type"]
     if kind == "set_leader_count":
         leader = _find_entry(deck, "Leader")
-        leader["count"] = int(mutation["value"])
-    elif kind == "unit_in_leader_slot":
-        if "mainDeck" in deck:
+        leader["count"] = _entry_count(mutation["value"])
+        return _json_object(deck)
+    if kind == "unit_in_leader_slot":
+        if _contains_main_deck(deck):
             leader = _find_entry(deck, "Leader")
             unit = _find_entry(deck, "Unit")
             leader["card"] = unit["card"]
             leader["count"] = 1
-        else:
-            entries = [
-                entry
-                for entry in deck.get("deck") or []
-                if isinstance(entry, dict) and entry.get("id")
-            ]
-            current_leader = deck.get("leader")
-            leader_id = (
-                str(current_leader.get("id"))
-                if isinstance(current_leader, dict)
-                else ""
+            return _json_object(deck)
+        deck_object = _json_object(deck)
+        entries = [
+            entry
+            for entry in _iterable(deck_object.get("deck") or [])
+            if isinstance(entry, dict) and entry.get("id")
+        ]
+        current_leader = deck_object.get("leader")
+        leader_id = (
+            str(current_leader.get("id"))
+            if isinstance(current_leader, dict)
+            else ""
+        )
+        entry = next(
+            (
+                candidate
+                for candidate in entries
+                if str(candidate["id"]) != leader_id
+            ),
+            None,
+        )
+        if entry is None:
+            raise ValueError(
+                "fixture has no non-leader deck entry for the leader slot"
             )
-            entry = next(
-                (
-                    candidate
-                    for candidate in entries
-                    if str(candidate["id"]) != leader_id
-                ),
-                None,
-            )
-            if entry is None:
-                raise ValueError(
-                    "fixture has no non-leader deck entry for the leader slot"
-                )
-            deck["leader"] = {"id": str(entry["id"]), "count": 1}
-    elif kind == "leader_in_sideboard":
+        deck_object["leader"] = {"id": str(entry["id"]), "count": 1}
+        return deck_object
+    if kind == "leader_in_sideboard":
         leader = _find_entry(deck, "Leader")
-        sideboard = deck.setdefault("sideboard", [])
-        sideboard.append(copy.deepcopy(leader))
-        sideboard[-1]["count"] = 1
-        while sum(int(entry.get("count", 1)) for entry in sideboard) > 10:
-            for entry in sideboard:
-                if int(entry.get("count", 1)) > 1:
-                    entry["count"] = int(entry["count"]) - 1
+        deck_object = _json_object(deck)
+        sideboard = _json_list(deck_object.setdefault("sideboard", []))
+        leader_copy = copy.deepcopy(leader)
+        leader_copy["count"] = 1
+        sideboard.append(leader_copy)
+        while sum(
+            _entry_count(_json_object(entry).get("count", 1))
+            for entry in sideboard
+        ) > 10:
+            for raw_entry in sideboard:
+                entry = _json_object(raw_entry)
+                if _entry_count(entry.get("count", 1)) > 1:
+                    entry["count"] = _entry_count(entry["count"]) - 1
                     break
             else:
                 raise ValueError("cannot keep the sideboard within 10 cards")
-    elif kind == "add_secondleader":
-        deck["secondleader"] = {"id": mutation.get("value", "ASH_011")}
-    else:
-        raise ValueError(f"unknown mutation: {kind}")
-    return deck
+        return deck_object
+    if kind == "add_secondleader":
+        return _set_deck_value(
+            deck,
+            "secondleader",
+            {"id": mutation.get("value", "ASH_011")},
+        )
+    raise ValueError(f"unknown mutation: {kind}")
 
 
-def _run_json(cmd: list[str], cwd: Path) -> dict[str, Any]:
+def _run_json(cmd: list[str], cwd: Path) -> JsonValue:
     proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=300)
     try:
-        return cast(dict[str, Any], json.loads(proc.stdout))
+        parsed: JsonValue = json.loads(proc.stdout)
+        return parsed
     except json.JSONDecodeError as exc:
         raise RuntimeError(
             f"non-JSON output from {Path(cmd[1]).name} (exit "
@@ -103,7 +174,7 @@ def _run_json(cmd: list[str], cwd: Path) -> dict[str, Any]:
         ) from exc
 
 
-def _actual(deck_path: Path, root: Path) -> dict[str, Any]:
+def _actual(deck_path: Path, root: Path) -> JsonDict:
     validate = _run_json(
         [
             sys.executable,
@@ -128,8 +199,8 @@ def _actual(deck_path: Path, root: Path) -> dict[str, Any]:
 
 
 def _actual_from_payloads(
-    validate: object, analyze: object
-) -> dict[str, Any]:
+    validate: JsonValue, analyze: JsonValue
+) -> JsonDict:
     if not isinstance(validate, dict) or not isinstance(analyze, dict):
         raise RuntimeError("oracle CLI did not return a JSON object")
     valid = validate.get("valid")
@@ -180,11 +251,12 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
         return 2
 
     try:
-        payload = json.loads(cases_path.read_text(encoding="utf-8"))
+        raw_payload: JsonValue = json.loads(cases_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         return _cases_failure(f"cannot read oracle cases: {exc}", as_json)
-    if not isinstance(payload, dict):
+    if not isinstance(raw_payload, dict):
         return _cases_failure("oracle cases must be a JSON object", as_json)
+    payload = raw_payload
     raw_fixture = payload.get("fixture")
     if not isinstance(raw_fixture, str) or not raw_fixture:
         return _cases_failure("oracle cases are missing 'fixture'", as_json)
@@ -192,12 +264,12 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
     if not isinstance(raw_cases, list):
         return _cases_failure("oracle cases are missing a 'cases' list", as_json)
     default_fixture = raw_fixture
-    results: list[dict[str, Any]] = []
+    results: list[OracleResult] = []
     for raw_case in raw_cases:
-        case = raw_case if isinstance(raw_case, dict) else {}
+        case: JsonDict = raw_case if isinstance(raw_case, dict) else {}
         case_id = "<missing-id>"
         description = str(case.get("description", ""))
-        expected = case.get("expected")
+        expected: JsonValue = case.get("expected")
         source = str(case.get("source", ""))
         try:
             raw_id = case.get("id")
@@ -226,13 +298,17 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
                 str(raw_fixture) if raw_fixture else default_fixture,
                 per_case=bool(raw_fixture),
             )
-            deck = json.loads(fixture.read_text(encoding="utf-8"))
-            apply_mutation(deck, mutation)
+            raw_deck: JsonValue = json.loads(
+                fixture.read_text(encoding="utf-8")
+            )
+            deck = apply_mutation(raw_deck, mutation)
             with tempfile.TemporaryDirectory(prefix="factory-oracle-") as tmp:
                 deck_path = Path(tmp) / "deck.json"
                 deck_path.write_text(json.dumps(deck), encoding="utf-8")
                 actual = _actual(deck_path, root)
-                passed = all(actual[key] == expected[key] for key in expected)
+                passed = all(
+                    actual[key] == expected[key] for key in expected
+                )
                 results.append(
                     {
                         "id": case_id,
@@ -289,17 +365,17 @@ def run_oracle_cases(cases_path: Path, root: Path, as_json: bool = False) -> int
     return results_exit_code(results)
 
 
-def results_exit_code(results: list[dict[str, Any]]) -> int:
+def results_exit_code(results: Sequence[Mapping[str, object]]) -> int:
     if not results:
         return 2
     if any(
-        result["status"] not in {"PASS", "FAIL", "ERROR"}
+        cast(str, result["status"]) not in {"PASS", "FAIL", "ERROR"}
         for result in results
     ):
         return 3
-    if any(result["status"] == "ERROR" for result in results):
+    if any(cast(str, result["status"]) == "ERROR" for result in results):
         return 3
-    if any(result["status"] == "FAIL" for result in results):
+    if any(cast(str, result["status"]) == "FAIL" for result in results):
         return 1
     return 0
 

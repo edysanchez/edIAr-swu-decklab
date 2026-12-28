@@ -235,7 +235,7 @@ class OracleRunnerTests(unittest.TestCase):
         code, payload = self.run_cases(self.payload(self.case()))
         self.assertEqual(code, 3)
         self.assertEqual(payload["results"][0]["status"], "ERROR")
-        self.assertIn("fixture deck", payload["results"][0]["error"])
+        self.assertIn("list indices", payload["results"][0]["error"])
 
     def test_missing_expected_is_error(self) -> None:
         case = self.case()

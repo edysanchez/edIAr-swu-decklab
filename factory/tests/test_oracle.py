@@ -107,6 +107,26 @@ class OracleMutationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             oracle.apply_mutation(self.deck(), {"type": "not-a-mutation"})
 
+    def test_malformed_card_is_rejected(self) -> None:
+        deck = cast("JsonDict", {"mainDeck": [{"card": []}]})
+        with self.assertRaises(AttributeError):
+            oracle.apply_mutation(
+                deck, {"type": "set_leader_count", "value": 1}
+            )
+
+    def test_malformed_main_deck_is_rejected(self) -> None:
+        deck = cast("JsonDict", {"mainDeck": None})
+        with self.assertRaises(TypeError):
+            oracle.apply_mutation(
+                deck, {"type": "set_leader_count", "value": 1}
+            )
+
+    def test_non_numeric_count_is_rejected(self) -> None:
+        with self.assertRaises(TypeError):
+            oracle.apply_mutation(
+                self.deck(), {"type": "set_leader_count", "value": []}
+            )
+
 
 class OracleExitCodeTests(unittest.TestCase):
     def test_empty_results_is_not_run(self) -> None:
@@ -209,6 +229,13 @@ class OracleRunnerTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(payload["results"][0]["status"], "ERROR")
         self.assertIn("fixture", payload["results"][0]["error"])
+
+    def test_non_object_fixture_is_error(self) -> None:
+        self.fixture.write_text("[]", encoding="utf-8")
+        code, payload = self.run_cases(self.payload(self.case()))
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["results"][0]["status"], "ERROR")
+        self.assertIn("fixture deck", payload["results"][0]["error"])
 
     def test_missing_expected_is_error(self) -> None:
         case = self.case()

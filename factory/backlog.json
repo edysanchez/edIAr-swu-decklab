@@ -350,6 +350,25 @@
       "notes": "Blocked until enable-disallow-any-explicit merges; removes the eight-module waiver added there. Keeps mypy-factory under the same no-Any policy."
     },
     {
+      "id": "external-links-migration",
+      "title": "Repair external documentation links after the December 2026 SWU site migration",
+      "status": "ready",
+      "priority": "next",
+      "risk": "T1",
+      "data_touch": false,
+      "milestone": null,
+      "scope": "Restore the scheduled docs workflow external-link check after the December 2026 Star Wars Unlimited official site migration: update docs/rules.md and docs/data-sources.md to the current official URLs (Premier page and Payload CMS API at back.starwarsunlimited.com/api with verified endpoint/field notes), and add a narrowly scoped lychee exception for the official site's bot-blocked HTML pages so the scheduled check passes without weakening checks for CDN PDFs, swu-db, SWU Meta Stats or the new API. Do not change legality rules, suspension data or card-fetching code.",
+      "acceptance": [
+        "all external links in tracked Markdown pass the scheduled docs external-links check, except documented bot-blocked official HTML pages handled by a narrow exclusion",
+        "docs/rules.md and docs/data-sources.md no longer reference admin.starwarsunlimited.com/api/cards or the retired starwarsunlimited.com/how-to-play?chapter=premier URL; replacement URLs are verified live and the new official API schema/fields are documented accurately",
+        "the scheduled docs workflow external-links job passes (or an equivalent local lychee run over tracked Markdown passes) and local-links stays green",
+        "no change to legality rules, suspension data, card-fetching code or product behavior; factory check is 9/9"
+      ],
+      "oracle": [],
+      "source": "docs workflow run 52320803209 failure triage, 2026-12-30; official SWU site migration (~2026-12-13/14)",
+      "notes": "Tier and priority are proposals for human intake approval. Triage at ba6a64b: 9 of 11 external Markdown URLs return 200; admin.starwarsunlimited.com/api/cards no longer resolves and starwarsunlimited.com/how-to-play?chapter=premier redirects to www and returns 403. New official API: https://back.starwarsunlimited.com/api (verified /config?locale=en and /card-database/cards?locale=en&limit=1); new pages include /premier and /game-tournament-rules; new CDN: https://cdn.svc.asmodee.net/production-payload-swu/media/. PR local-links runs stay green because external-links is schedule/workflow_dispatch only. Separate T3 follow-up (not this item): docs/rules.md still cites Event Guide v1.5 and no suspensions from 2026-10-26, while the official site has Event Guide v1.6 (2026-11-20) and November 2026 Premier suspensions; a rules-data refresh needs human-frozen oracle cases and domain sign-off."
+    },
+    {
       "id": "legality-parity",
       "title": "validate_deck and swu_analyze disagree on leader/base structure",
       "status": "done",

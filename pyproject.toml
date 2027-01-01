@@ -17,7 +17,7 @@ dependencies = []
 dev = [
   "coverage==7.18.0",
   "jsonschema==4.26.0",
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   "ruff==0.17.7",
 ]
 
